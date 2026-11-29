@@ -5,6 +5,7 @@ from spark.src.common.reader import DeltaTableReader, LoggingReader
 from spark.src.common.table_validator import NoduplicateMergeKeysValidator
 from spark.src.common.transformer import CompositeTransformer, LoggingTransformer
 from spark.src.common.writer import DeltaMergeWriter, LoggingWriter
+from spark.src.domains.person.silver.schemas import CUSTOMER_DEMOGRAPHICS_DDL
 from spark.src.transformers.audit import AuditTransformer
 from spark.src.transformers.fillnullvalues import FillNullValues
 from spark.src.transformers.flatten import FlattenTransformer
@@ -37,7 +38,13 @@ def ingestion_customer_silver(spark: SparkSession) -> dict:
         [
             LoggingTransformer(KeepLatestTransformer(keys=["customer_id"])),
             LoggingTransformer(NormalizeString(["demographics"])),
-            LoggingTransformer(ParseJsonTransformer(["demographics"])),
+            # Fixed schema: inferring it from the full table does not fit in memory. Drop the
+            # schemas= argument to go back to inference.
+            LoggingTransformer(
+                ParseJsonTransformer(
+                    ["demographics"], schemas={"demographics": CUSTOMER_DEMOGRAPHICS_DDL}
+                )
+            ),
             LoggingTransformer(FlattenTransformer(["demographics"])),
             LoggingTransformer(NormalizeGender(["social_gender"])),
             LoggingTransformer(NormalizeMaritalStatus(["social_marital_status"])),

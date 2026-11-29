@@ -583,7 +583,25 @@ About 40M rows landed in MinIO. Three real bugs found against real data:
 - **Trade-off:** the Docker socket gives `airflow_worker` control of the host's Docker
   daemon. Legacy `advworks` DAGs still use `SparkSubmitOperator` in the worker, but it no
   longer has `/dockervol/spark/src` nor the 4040 port.
-- **Not verified:** a real `person_customer` Bronze/Silver/Gold run through the DAG.
+- **First real `person_customer` run (manual, 11-29), all three layers green:**
+  - Bronze 30 min 25 s: listing job 13.2 min (2,519 tasks, one per day folder, ~4 s each,
+    max 22 s; before: 48-160 s per task), write job 13 min. Read by glob: `landing_runs`
+    still empty, so no manifest yet.
+  - Silver failed twice with `OutOfMemoryError` in `ParseJsonTransformer`: it infers the
+    JSON schema by `collect_list` of every row of `demographics` into one string, which does
+    not fit for 15M rows. Fix (user's choice, temporary): `ParseJsonTransformer(schemas=...)`
+    with the fixed DDL in `silver/schemas.py`. Validated on a 60k-row Bronze sample (same
+    fields as inference; only `lifetime_value_score` DOUBLE vs BIGINT) and by a full scan of
+    the 15,242,756 Postgres rows: no JSON key outside the DDL. Silver 7 min 22 s, Gold 2 min 41 s.
+  - Back to the default later: drop `schemas=` in `silver/customer.py` (inference stays in
+    the transformer for small batches).
+- **Runtime config (`--runtime-conf`):** `common/run_config.py` (parse_conf, session_conf),
+  entrypoint flag and `spark_conf` on `DeltaMergeWriter`, written by the user; `layer_task`
+  forwards `conf=` to the operator for launch-time resources (reminder in memory).
+- **Not verified:** the manifest read path with real manifests (needs a
+  `nexomart_ingestion_dag` run), the `--runtime-conf` flag end to end on Bronze.
+- **Compaction drain:** was stopped before the test (not running now); resume it with the
+  detached command from `/dockervol/compaction-run` (snapshot of the branch).
 
 ---
 

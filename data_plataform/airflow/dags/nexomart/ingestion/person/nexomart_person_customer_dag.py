@@ -15,7 +15,10 @@ DEFAULT_ARGS = {
     "retry_delay": timedelta(minutes=5)
 }
 
-def layer_task(layer: str, extra_args: list[str] | None = None) -> SparkDriverSubmitOperator:
+def layer_task(layer: str, 
+               extra_args: list[str] | None = None, 
+               conf: dict[str, str] | None = None,
+            ) -> SparkDriverSubmitOperator:
     
     # The driver runs in the spark-driver container, not in airflow_worker.
     return SparkDriverSubmitOperator(
@@ -23,6 +26,7 @@ def layer_task(layer: str, extra_args: list[str] | None = None) -> SparkDriverSu
         application=APP,
         application_args=["--layer", layer, *(extra_args or [])],
         env_vars={"PYTHONPATH": "/dockervol:/dockervol/configs"},
+        conf=conf,
     )
     
     
@@ -36,7 +40,12 @@ with DAG(
 ) as dag:
     
     start = EmptyOperator(task_id="start")
-    bronze = layer_task("bronze")
+    bronze = layer_task(
+        "bronze",
+        ["--runtime-conf", "spark.sql.shuffle.partitions=64"],
+        conf={"spark.executor.memory": "8g"},   # launch-time, goes to spark-submit
+    )
+
     silver = layer_task("silver")
     gold = layer_task("gold", ["--reference-date", "{{ ds }}"])
     end = EmptyOperator(task_id="end")

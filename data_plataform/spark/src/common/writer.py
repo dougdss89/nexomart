@@ -11,6 +11,7 @@ from spark.src.common.delta import (
     write_delta,
 )
 from spark.src.common.logger import get_logger
+from spark.src.common.run_config import session_conf
 from spark.src.common.table_validator import TableValidator
 
 
@@ -78,6 +79,7 @@ class DeltaMergeWriter(TableWriter):
         cluster_by: list[str] | None = None,
         schema_evolution: bool = True,
         options: dict[str, str] | None = None,
+        spark_conf: dict[str, str] | None = None,
         partition_column: str | None = None,
     ):
         self._merge_keys = merge_keys
@@ -86,38 +88,41 @@ class DeltaMergeWriter(TableWriter):
         self._cluster = cluster_by
         self._schema_evolution = schema_evolution
         self._options: dict[str, Any] = options or {}
+        self._spark_conf = spark_conf or {}
         self._partition = partition_column
 
     def write(self, spark, df, layer, schema, table, partition_column=None) -> Any:
-        self._validator.validate(spark, self._project, layer, schema, table, df, self._merge_keys)
+        with session_conf(spark, self._spark_conf):
+            
+            self._validator.validate(spark, self._project, layer, schema, table, df, self._merge_keys)
 
-        full_table = qualified_table_name(self._project, layer, schema, table)
-        target_table = resolved_table_name(self._project, layer, schema, table)
-        partition_column = partition_column or self._partition
+            full_table = qualified_table_name(self._project, layer, schema, table)
+            target_table = resolved_table_name(self._project, layer, schema, table)
+            partition_column = partition_column or self._partition
 
-        # First run: create the empty table through the same helper the append writer uses.
-        if not spark.catalog.tableExists(target_table):
-            if self._cluster:
-                create_clustered_delta(spark, df, full_table, self._cluster)
-            else:
-                if partition_column is None:
-                    raise ValueError("partition_column is required when cluster_by is not set")
-                write_delta(spark, df.limit(0), full_table, partition_column, mode="append")
+            # First run: create the empty table through the same helper the append writer uses.
+            if not spark.catalog.tableExists(target_table):
+                if self._cluster:
+                    create_clustered_delta(spark, df, full_table, self._cluster)
+                else:
+                    if partition_column is None:
+                        raise ValueError("partition_column is required when cluster_by is not set")
+                    write_delta(spark, df.limit(0), full_table, partition_column, mode="append")
 
-        for key, value in self._options.items():
-            spark.conf.set(key, value)
+            for key, value in self._options.items():
+                spark.conf.set(key, value)
 
-        condition = " AND ".join(f"t.{k} = s.{k}" for k in self._merge_keys)
-        merge = (
-            DeltaTable.forName(spark, target_table.removeprefix("spark_catalog."))
-            .alias("t")
-            .merge(df.alias("s"), condition)
-        )
+            condition = " AND ".join(f"t.{k} = s.{k}" for k in self._merge_keys)
+            merge = (
+                DeltaTable.forName(spark, target_table.removeprefix("spark_catalog."))
+                .alias("t")
+                .merge(df.alias("s"), condition)
+            )
 
-        if self._schema_evolution:
-            merge = merge.withSchemaEvolution()
+            if self._schema_evolution:
+                merge = merge.withSchemaEvolution()
 
-        merge.whenMatchedUpdateAll().whenNotMatchedInsertAll().execute()
+            merge.whenMatchedUpdateAll().whenNotMatchedInsertAll().execute()
 
         return {"status": "success", "table": target_table}
 
