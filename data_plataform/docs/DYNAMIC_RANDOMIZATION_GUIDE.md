@@ -314,8 +314,9 @@ stmt = insert(SalesOrderModel).values(orders_with_chaos)
 ## Dimension created_at — historical spread (2020 to now)
 
 Volume and chaos are not the only randomized axis. Dimension rows also get a randomized
-**`created_at`**, drawn uniformly from `[2020-01-01, now]`, so the landing zone (which partitions
-dimensions by `created_at`) gains a full multi-year history instead of only the days the DAG ran.
+**`created_at`**, drawn uniformly from `[2020-01-01, now]`, so the lake gains a full multi-year
+history instead of only the days the DAG ran. (Until 2026-11-30 this also decided the landing
+folder; since then the folder is the ingestion run's date, see `docs/INGESTION_INCREMENTAL.md`.)
 This matches the window the fact seeders already use for their event dates, so facts spanning
 2020 to now have dimension rows to join against for every date.
 

@@ -77,13 +77,14 @@ Code: `dbapi/api/seeder/ingestions/ingestion_common.py` — `get_watermark()`, `
 Still `nexomart/<schema>/<table>/<YYYY-MM-DD>/part-<run_ts>-NNNNN.parquet` (day-partitioned,
 per-run files, additive — see the git history of `ingestion_common.py`'s module docstring for
 that change, made the same day). Incremental extraction only changes *which rows* a run reads;
-it doesn't change where they land. A run that picks up zero new/changed rows for a table simply
+it doesn't change where they land. (Which date names the folder changed on 2026-11-30: it is now
+the run's own date, see "Landing folder = ingestion date" below.) A run that picks up zero new/changed rows for a table simply
 writes zero parts for it that day — no empty files.
 
 ## Dimension `created_at` spans 2020→now (added 2026-10-06)
 
-The `<YYYY-MM-DD>` partition is a fact table's own event-date column (`order_date`, etc.) or, for
-every dimension, `created_at`. Dimensions used to stamp `created_at = now()` at seed time, so a
+Until 2026-11-30 the `<YYYY-MM-DD>` partition was a fact table's own event-date column
+(`order_date`, etc.) or, for every dimension, `created_at`. Dimensions used to stamp `created_at = now()` at seed time, so a
 dimension's landing only ever had partitions for the days the DAG actually ran (e.g. `person.customer`
 sat in ~5 recent days), while the facts span 2020→now — so a join against older facts found no
 dimension rows for them. Dimension seeders now **backdate** `created_at` to a uniform point in
@@ -93,8 +94,9 @@ dimension rows for them. Dimension seeders now **backdate** `created_at` to a un
 Crucial interaction with this watermark: the same helper also sets `updated_at = now()`. Because
 extraction filters on `COALESCE(updated_at, created_at) > watermark`, a freshly-seeded row whose
 only timestamp were a backdated `created_at` (say 2021) would be *below* the current watermark and
-never ingested — `updated_at = now()` keeps the row selectable while `created_at` still drives which
-partition it lands in.
+never ingested — `updated_at = now()` keeps the row selectable while `created_at` still drove which
+partition it landed in (no longer true since 2026-11-30, but `updated_at = now()` stays mandatory
+for the watermark).
 
 Excluded from backdating (`cli_common._NO_BACKDATE_TABLES`): the 6 fact tables (they partition by
 their own event-date column), plus `purchasing.purchaseorderdetail`/`purchaseorderaudit` — the
@@ -102,6 +104,31 @@ latter two are RANGE-partitioned in Postgres *by* `created_at`, so a backdated v
 matching historical partition to exist and the 45-day retention would drop it anyway. A one-time
 migration on 2026-10-06 re-dated the existing dimension rows and re-landed them (~33.8M rows across
 22 tables); `person.customer` went from ~5 landing partitions to 2,471 (2020-01-01 → 2026-10-06).
+
+## Landing folder = ingestion date (changed 2026-11-30)
+
+**Why it changed.** With folders named by event date / `created_at`, and both spread over
+2020→now, every run touched nearly every day folder (~2,500 per table) and wrote one part into
+each. About 1,500 runs since 2026-10-06 left ~8M objects on MinIO's single HDD (~5k objects per
+run, 400-600 parts per fact-table folder, ~3 rows per object in the older folders). Compaction
+could not keep up: measured ~4.8 objects/s at best (2 workers; 8 workers were 3.7x slower from
+seek contention), so ~42k folders would take ~17-20 days, and it only keeps pace with ~78 runs/day.
+
+**What it does now.** `LANDING_PARTITION` in `ingestion_common.py` (env `INGEST_LANDING_PARTITION`,
+default `load_date`): every row of a run goes to `<run_date>/` (UTC). `event_date` restores the old
+rule. The event date and `created_at` stay as columns inside the files. The bulk-load `ORDER BY`
+is skipped in `load_date` mode because there is a single folder per run.
+
+**Effect on ingestion.**
+- A run writes about one part per table per flush (`FLUSH_ROWS`, 1M rows), ~31 objects instead of
+  ~5k (expected, to be confirmed by the first real run).
+- Several runs in one day add parts to the same folder; the compactor merges it at 10 parts.
+- The watermark, the manifest and the Bronze read do not change: Bronze reads by manifest or glob
+  and `date_partition` is `current_date()`, nothing parses the folder name.
+- Layout is mixed until the backlog drain finishes: old folders follow the event date, new ones the
+  load date. In `landing_parts`, `day` simply means the folder name.
+- A single run is KBs to a few MB per table. To get files of 64 MB or more, ingest less often
+  (watermark accumulates the delta) or gate each table on delta size or age.
 
 ## Measured, live, same day (2026-09-04)
 

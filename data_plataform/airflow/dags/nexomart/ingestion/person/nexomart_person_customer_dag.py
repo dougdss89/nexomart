@@ -1,6 +1,6 @@
 from datetime import datetime, timedelta
 
-from airflow.operators.empty import EmptyOperator
+from airflow.operators.empty import EmptyOperator # type: ignore
 from nexomart.common.spark_driver import SparkDriverSubmitOperator
 
 from airflow import DAG

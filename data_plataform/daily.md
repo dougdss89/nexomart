@@ -603,6 +603,40 @@ About 40M rows landed in MinIO. Three real bugs found against real data:
 - **Compaction drain:** was stopped before the test (not running now); resume it with the
   detached command from `/dockervol/compaction-run` (snapshot of the branch).
 
+### 2026-11-30: The small files came from the landing partition key; folders now follow the load date
+
+- **Decision error:** the landing folder followed the business date (fact event date, dimension
+  `created_at`; 2026-09-26) and on 2026-10-06 the dimensions were backdated over 2020→now. Together
+  they made every ingestion run write one part into ~2,500 day folders per table. About 1,500 runs
+  since 10-06 left ~8M objects (~5k per run, 400-600 parts per fact-table folder, ~3 rows per object
+  in old folders) on a single HDD. The layout was picked for how it reads, without estimating objects
+  per run. The compactor (11-28) treated the symptom, not the cause.
+- **Wrong advice from me this session:** (1) predicted 18-22 obj/s with 8 compaction workers
+  without measuring; (2) proposed `created_at = now()` for dimensions as the fix at the source, but
+  it only covers dimensions, and the facts (partitioned by event date) are the worst folders
+  (`salesorder` 612 objects per folder). The user's idea (folder = load date for every table) covers both.
+- **Compaction drain measured (HDD-bound):** 4 workers 4.9 obj/s (250 folders, 50,654 objects in
+  2h53), 8 workers ~1.3 obj/s (1,154 folders, 86,485 objects in 21h; load average 17, CPU idle:
+  seek contention), 2 workers 4.8 obj/s (44 folders, 8,777 objects in 30 min). Drain now runs with
+  `--workers 2` (since 11-30 19:31 -03). Pending: 41,888 of 52,010 folders unlisted, estimated 3-8M
+  objects, ~17-20 days. A stray `pkill -f` inside `bash -c` matched its own command line (exit 143);
+  use the `[c]ompact_landing` pattern.
+- **Capacity:** compaction handles ~415k objects/day, about 78 ingestion runs/day at ~5.3k objects
+  per run. October ran ~51 runs/day, November ~13/day, the 10-15 min design (~100/day) would not
+  keep up. `nexomart_seeder_dag` is paused and ingestion is manual now, so nothing accumulates.
+- **Change (not committed, not run end to end):** `ingestion_common.py` has `LANDING_PARTITION`
+  (env `INGEST_LANDING_PARTITION`, default `load_date`): all rows of a run go to `<run_date>/`; the
+  bulk `ORDER BY` only runs in `event_date` mode. `event_date` restores the old behavior.
+- **Effect on ingestion:** a run should write ~31 objects (one per table per flush) instead of ~5k.
+  Several runs per day add parts to one folder and the compactor merges it at 10 parts. Watermark,
+  manifest and Bronze read are unchanged (Bronze `date_partition` is `current_date()`). Layout is
+  mixed until the drain ends. Backdating `created_at` no longer affects the landing, only data depth.
+  A run is KBs to a few MB per table, so 64 MB files need a lower ingestion cadence or a size/age gate.
+- **Docs:** `CLAUDE.md`, `docs/INGESTION_INCREMENTAL.md`, `README.md` and
+  `docs/DYNAMIC_RANDOMIZATION_GUIDE.md` updated to the load-date folder rule.
+- **Open:** confirm ~31 objects with a first real ingestion run; bytes-per-row probe for the 64 MB
+  question (running); choose the ingestion cadence; finish the backlog drain; commit.
+
 ---
 
 ## 4. Mistakes that repeated
@@ -615,6 +649,7 @@ About 40M rows landed in MinIO. Three real bugs found against real data:
 | Guard in the wrong place | 2026-10-04, 2026-10-05 | Put the guard where the container starts |
 | Hardware blamed on software | 2026-09-01 to 2026-10-01 | Read the OS and disk logs first |
 | Bind-mount on a late-attached disk | 2026-10-04, 2026-10-11, 2026-10-25 | `make stage`; identify disks by UUID |
+| Layout chosen without counting objects per run | 2026-09-26, 2026-10-06, 2026-11-28 | Estimate objects per run and file size before picking a partition key; scale workers only after measuring the disk |
 
 ---
 

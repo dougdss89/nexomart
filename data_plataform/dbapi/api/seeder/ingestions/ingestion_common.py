@@ -8,7 +8,12 @@ described in docs/nexomart_requisitos.md (FR-03/FR-04). Triggered right after th
 finish, see the `ingestion` TaskGroup in airflow/dags/nexomart/seeder/nexomart_seeder_dag.py.
 
 Partitioned Hive-style by date, one folder per day, `<schema>/<table>/<YYYY-MM-DD>/part-*.parquet`
-(2026-09-26). Which date depends on whether the table is a fact or a dimension:
+(2026-09-26). Since 2026-11-30 the default (`INGEST_LANDING_PARTITION=load_date`) names the folder
+after the run's own UTC date for every table, so each run writes ~one part per table; the event and
+creation dates remain as columns inside the files. Folders written before that change are still
+named after the event date. The rest of this section describes the legacy
+(`INGEST_LANDING_PARTITION=event_date`) rule, where the date depends on whether the table is a fact
+or a dimension:
 
 - **Fact tables** (transactional/event tables — `sales.salesorder`, `sales.returnorder`,
   `sales.ordereventlog`, `purchasing.purchaseorderheader`, `warehouse.transactionhistory`,
@@ -115,6 +120,12 @@ DEFAULT_CHUNKSIZE = 100_000
 # A one-time full backfill (watermark at epoch) reads tens of millions of rows; raise the worker's
 # memory first, then override with INGEST_FLUSH_ROWS to make fewer/larger files.
 FLUSH_ROWS = int(os.environ.get("INGEST_FLUSH_ROWS", "1000000"))
+# Which date names the landing day folder. `load_date` (default): every row of a run goes to the
+# folder of the run's own UTC date, so a run writes ~one part per table instead of one per event
+# day it touches (fact event dates and dimension created_at are spread over 2020->now, which made
+# each run create ~2,500 tiny objects per table on MinIO's HDD). The business dates stay inside the
+# data. `event_date` restores the old per-event-day folders (fact event column / dimension created_at).
+LANDING_PARTITION = os.environ.get("INGEST_LANDING_PARTITION", "load_date")
 MINIO_WRITE_MAX_ATTEMPTS = 4
 MINIO_WRITE_BACKOFF_SECONDS = 2  # doubles each retry: 2s, 4s, 8s
 
@@ -457,8 +468,10 @@ def ingest_table(
     each fetched batch, via a named psycopg2 cursor so Postgres paginates server-side instead of
     the client buffering the whole resultset. Returns row count.
 
-    Partition date is the table's fact event-date column (`FACT_EVENT_DATE_COLUMNS`) if it's a
-    fact table, else `created_at` for a dimension — see module docstring. Parts land under
+    With the default `LANDING_PARTITION=load_date` every row goes to the `<run_date>/` folder.
+    With `event_date`, the partition date is the table's fact event-date column
+    (`FACT_EVENT_DATE_COLUMNS`) if it's a fact table, else `created_at` for a dimension — see
+    module docstring. Parts land under
     `<partition date>/`, appending alongside any other run's parts already sitting in that same
     date folder — `run_ts` (unique per run) is folded into every part's filename so no two runs
     can collide on `part-NNNNN.parquet` and overwrite each other, even when they're both writing
@@ -480,16 +493,18 @@ def ingest_table(
     partition_column = FACT_EVENT_DATE_COLUMNS.get(
         (schema, table), "created_at" if has_audit_columns else None
     )
+    by_event_date = LANDING_PARTITION == "event_date" and partition_column is not None
     extract_start = datetime.now(UTC)
 
     # Bulk load = nothing landed yet or a backfill reset the watermark. Ordering it by the partition
     # date makes each flush hold consecutive days, so a day folder is written once instead of once
     # per flush (a 360M-row backfill of marketing.dailyperformance would otherwise write ~360
-    # flushes x 2,524 folders = ~900k objects). Costs a sort on the Postgres side.
+    # flushes x 2,524 folders = ~900k objects). Costs a sort on the Postgres side, and only helps
+    # when the folders follow the event date: with load_date there is a single folder per run.
     bulk = has_audit_columns and watermark <= EPOCH
     order_by = ""
     if (
-        partition_column
+        by_event_date
         and has_audit_columns
         and (INGEST_ORDERED == "always" or (INGEST_ORDERED == "auto" and bulk))
     ):
@@ -555,7 +570,7 @@ def ingest_table(
                     max_stamp = chunk_stamp
             partitions = (
                 _split_by_partition_date(raw_chunk, partition_column)
-                if partition_column
+                if by_event_date
                 else [(run_date, raw_chunk)]
             )
             for partition_date, group in partitions:

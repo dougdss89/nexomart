@@ -295,7 +295,7 @@ Four DAGs under `airflow/dags/nexomart/` simulate a live OLTP workload against `
 
 **Incremental ingestion.** Ingestion reads only rows that are new or changed since the last successful run, with a `COALESCE(updated_at, created_at) > watermark` filter per table. Watermarks live in `ingestion_control.watermarks` inside `nexomart_db`. Details and the bugs found building it: [`docs/INGESTION_INCREMENTAL.md`](docs/INGESTION_INCREMENTAL.md).
 
-**Historical depth.** Dimension seeders backdate `created_at` to a random point in `[2020-01-01, now]` (and set `updated_at = now()` so the watermark still picks the row up). Fact tables partition by their own event date and are never backdated. This gives the lake deep history to join facts against.
+**Historical depth.** Dimension seeders backdate `created_at` to a random point in `[2020-01-01, now]` (and set `updated_at = now()` so the watermark still picks the row up). Fact tables are never backdated: their own event date already spans the same window. This gives the lake deep history to join facts against. Since 2026-11-30 the landing folder is named after the ingestion run's date for every table, so backdating no longer affects the landing layout.
 
 **Mutator safety.** The mutator never hard-deletes a row that is still a foreign-key target, nor the two fan-out parents (`person.customer`, `purchasing.purchaseorderheader`). Those get a soft delete (`is_active = false`). Postmortem: [`docs/MUTATOR_DAG_FIXES.md`](docs/MUTATOR_DAG_FIXES.md).
 
