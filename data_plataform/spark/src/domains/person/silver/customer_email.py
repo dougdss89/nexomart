@@ -1,4 +1,3 @@
-from email_validator import ValidatedEmail
 from pyspark.sql import SparkSession
 
 from spark.src.common.incremental_reader import IncrementalReader
@@ -21,7 +20,7 @@ def ingestion_customer_email_silver(spark: SparkSession) -> dict:
     validator = NoduplicateMergeKeysValidator()
     
     writer = LoggingWriter(DeltaMergeWriter(validator=validator,
-                                            merge_keys=["customer_email_id", "custoer_id"],
+                                            merge_keys=["customer_email_id", "customer_id"],
                                             cluster_by = ["customer_id"],                                           
                                         ))
     
