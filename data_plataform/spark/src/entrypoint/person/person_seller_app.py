@@ -4,6 +4,7 @@ from pyspark.sql import SparkSession
 
 from spark.src.domains.person.bronze.raw_seller import ingestion_seller_raw
 from spark.src.domains.person.silver.seller import ingestion_seller_silver
+from spark.src.domains.person.gold.seller import ingestion_seller_gold
 from spark.src.common.run_config import add_conf_argument, parse_conf
 
 LAYERS = ("bronze", "silver", "gold")
@@ -30,7 +31,7 @@ def main() -> None:
             result = ingestion_seller_silver(spark)
             
         else:
-            result = None
+            result = ingestion_seller_gold(spark, reference_date=args.reference_date)
             
         print(f"[{args.layer}] {result}")
     
