@@ -5,7 +5,7 @@ from nexomart.common.spark_driver import SparkDriverSubmitOperator
 
 from airflow import DAG
 
-APP = "/dockervol/spark/src/entrypoint/person_customer_app.py"
+APP = "/dockervol/spark/src/entrypoint/person/person_customer_app.py"
 
 DEFAULT_ARGS = {
     "owner": "data-engeneering",
