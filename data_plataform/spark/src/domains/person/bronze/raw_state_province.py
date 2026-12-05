@@ -8,7 +8,7 @@ from spark.src.transformers.audit import AuditTransformer
 from spark.src.transformers.metadata import MetadataTransformer
 
 
-def ingestion_stateprovince_raw(spark: SparkSession) -> dict:
+def ingestion_state_province_raw(spark: SparkSession) -> dict:
     """Landing -> Bronze for person.stateprovince.
 
     Copies rows as-is (no source value is changed) and only adds lineage columns:
