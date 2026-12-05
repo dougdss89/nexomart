@@ -1,4 +1,3 @@
-from heapq import merge
 from pyspark.sql.session import SparkSession
 
 from spark.src.common.incremental_reader import IncrementalReader
@@ -6,6 +5,7 @@ from spark.src.common.reader import DeltaTableReader, LoggingReader
 from spark.src.common.table_validator import NoduplicateMergeKeysValidator
 from spark.src.common.transformer import CompositeTransformer, LoggingTransformer
 from spark.src.common.writer import DeltaMergeWriter, LoggingWriter
+from spark.src.transformers.keeplatestkey import KeepLatestTransformer
 from spark.src.transformers.tolower import NormalizeString
 from spark.src.transformers.totimestamp import NormalizeToTimestamp
 
