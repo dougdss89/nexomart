@@ -29,3 +29,28 @@ CUSTOMER_DEMOGRAPHICS_DDL = (
     "marital_status: STRING, occupation: STRING, tax_regime: STRING>"
     ">"
 )
+
+
+# Source of truth: dbapi/api/schemas/sales/sales_seller.py (SellerDemographics), checked against the
+# keys actually present in person.seller (318,507 rows, 2026-12-05).
+# - address is a one-element ARRAY of structs (FlattenTransformer only expands structs, so it stays
+#   an array column after the flatten).
+# - bank_name exists only in the ~78k older rows (the pydantic model drops it); street_number and
+#   transfer_key only in the ~240k newer ones. transfer_key is always null today.
+# - average_rating, chargeback_rate and total_gross_revenue arrive as JSON numbers in older rows and
+#   as strings in newer ones, so they are STRING here and cast later by NormalizeToDecimal.
+SELLER_DEMOGRAPHICS_DDL = (
+    "STRUCT<"
+    "address: ARRAY<STRUCT<"
+    "address_line: STRING, address_type: STRING, city: STRING, country: STRING, "
+    "postal_code: STRING, state_name: STRING, street_number: STRING>>, "
+    "bank_account: STRUCT<"
+    "account_number: STRING, account_type: STRING, agency: STRING, bank_code: STRING, "
+    "bank_name: STRING, transfer_key: STRING>, "
+    "information: STRUCT<sellertype: STRING, support_email: STRING, trading_name: STRING>, "
+    "metrics: STRUCT<"
+    "average_rating: STRING, chargeback_rate: STRING, count_orders: BIGINT, "
+    "date_first_sale: STRING, date_last_sale: STRING, total_gross_revenue: STRING, "
+    "total_items_sold: BIGINT>"
+    ">"
+)

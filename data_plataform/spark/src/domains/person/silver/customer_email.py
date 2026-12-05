@@ -1,4 +1,4 @@
-from email_validator import ValidatedEmail
+
 from pyspark.sql import SparkSession
 
 from spark.src.common.incremental_reader import IncrementalReader

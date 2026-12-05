@@ -23,11 +23,16 @@ def ingestion_countryregion_silver(spark: SparkSession) -> dict:
     
     writer = LoggingWriter(DeltaMergeWriter(validator=validator,
                                             merge_keys=["country_id"],
-                                            cluster_by=["countryregion"],
+                                            
+                                            cluster_by=["country_id",
+                                                        "countryregion",],
                                             schema_evolution= True,
-                                            options={"optimizeWrite": "True",
-                                                     "autoCompact": "true"},
-                                    ))
+                                            
+                                            spark_conf={
+                                                "spark.databricks.delta.optimizeWrite.enabled": "true",
+                                                "spark.databricks.delta.autoCompact.enabled": "true",
+                                            },
+                                                                    ))
     
     transform = CompositeTransformer(
         [

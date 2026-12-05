@@ -19,7 +19,7 @@ from spark.src.transformers.totimestamp import NormalizeToTimestamp
 
 
 def ingestion_customer_silver(spark: SparkSession) -> dict:
-    """ Ingestion customer data from raw to silver layar applying data transformations
+    """ Ingestion customer data from raw to silver layer applying data transformations
     """
 
     reader = IncrementalReader(LoggingReader(DeltaTableReader(layer="bronze")), layer="silver")
@@ -31,8 +31,10 @@ def ingestion_customer_silver(spark: SparkSession) -> dict:
             validator=validator,
             merge_keys=["customer_id"],
             cluster_by=["customer_id", "date_partition"],
-            options={"optimizeWrite": "True",
-                     "autoCompact": "true"},
+            spark_conf={
+                "spark.databricks.delta.optimizeWrite.enabled": "true",
+                "spark.databricks.delta.autoCompact.enabled": "true",
+            },
             schema_evolution=True,
         )
     )
