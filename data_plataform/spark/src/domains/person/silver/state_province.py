@@ -23,6 +23,8 @@ def ingestion_state_province_silver(spark: SparkSession) -> dict:
     
     writer = LoggingWriter(DeltaMergeWriter(merge_keys= ["state_province_id"],
                                             validator= validator,
+                                            cluster_by= ["state_province_id", 
+                                                         "state_province_code",],
                                             schema_evolution= True,
                                         ))
     
@@ -40,7 +42,7 @@ def ingestion_state_province_silver(spark: SparkSession) -> dict:
         ]
     )
     
-    df = transform.transform(reader.read(spark, schema= "person", table= "state_province"))
+    df = transform.transform(reader.read(spark, schema= "person", table= "stateprovince"))
     
-    return writer.write(spark, df, layer= "silver", schema= "person", table= "state_province")
+    return writer.write(spark, df, layer= "silver", schema= "person", table= "stateprovince")
     
