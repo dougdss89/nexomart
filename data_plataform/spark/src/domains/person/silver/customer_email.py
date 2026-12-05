@@ -6,6 +6,7 @@ from spark.src.common.reader import DeltaTableReader, LoggingReader
 from spark.src.common.table_validator import NoduplicateMergeKeysValidator
 from spark.src.common.transformer import CompositeTransformer, LoggingTransformer
 from spark.src.common.writer import DeltaMergeWriter, LoggingWriter
+from spark.src.transformers.audit import AuditTransformer
 from spark.src.transformers.email import EmailFlagTransformer
 from spark.src.transformers.toboolean import NormalizeToBoolean
 from spark.src.transformers.totimestamp import NormalizeToTimestamp
@@ -21,18 +22,22 @@ def ingestion_customer_email_silver(spark: SparkSession) -> dict:
     validator = NoduplicateMergeKeysValidator()
     
     writer = LoggingWriter(DeltaMergeWriter(validator=validator,
-                                            merge_keys=["customer_email_id", "custoer_id"],
+                                            merge_keys=["customer_email_id", 
+                                                        "customer_id",],
                                             cluster_by = ["customer_id"],                                           
                                         ))
     
     transform = CompositeTransformer(
         [
-            EmailFlagTransformer(["customer_email"]),
-            
+            LoggingTransformer(EmailFlagTransformer(["customer_email"])),
+                       
             LoggingTransformer(NormalizeToBoolean(["is_primary"])),
             
             LoggingTransformer(NormalizeToTimestamp(["created_at",
                                                      "updated_at",])),
+            
+            LoggingTransformer(AuditTransformer(layer="silver")),
+            
         ]
     )
     
