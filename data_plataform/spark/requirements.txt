@@ -1,0 +1,11 @@
+# --- Core Data Stack ---
+# pyspark NÃO listado aqui: os bindings Python já estão em /opt/spark/python (via PYTHONPATH)
+# Iceberg e S3A são acessados via JVM (iceberg-spark-runtime JAR + hadoop-aws JAR)
+pyarrow>=14.0.0
+pandas>=2.2.0
+numpy>=1.26.0
+
+# --- Utils ---
+python-dateutil
+pytz
+python-dotenv

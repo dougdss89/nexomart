@@ -1,0 +1,143 @@
+# --- Configuração Básica ---
+spark.master                     spark://spark-master:7077
+spark.eventLog.enabled           true
+spark.eventLog.dir               s3a://spark-events/apps
+spark.history.ui.port            18080
+spark.history.fs.logDirectory    s3a://spark-events/apps
+# spark.jars.ivy is left at the default (~/.ivy2 of the submitting user). It used to point at the
+# shared /home/spark/.ivy2 volume, but that mixes uids: the cache created by the spark user is
+# not writable by the Airflow driver (astro, uid 50000) -> "Permission denied" on spark-submit.
+# Only the small JDBC drivers are resolved through Ivy now, so a per-user cache costs nothing.
+
+# --- SQL e Warehouse ---
+spark.sql.parquet.compression.codec snappy
+spark.sql.execution.arrow.pyspark.enabled true
+spark.sql.catalogImplementation      hive
+spark.sql.warehouse.dir              s3a://deltadw/warehouse/
+
+# --- Recursos ---
+spark.sql.shuffle.partitions     32
+spark.default.parallelism        32
+spark.executor.memory            8g
+spark.driver.memory              4g
+spark.executor.cores             4
+spark.driver.cores               2
+spark.executor.memoryOverhead    2g
+spark.cores.max                  16
+
+# --- JVM Options ---
+spark.executor.extraJavaOptions  -XX:+UseG1GC -XX:+UseStringDeduplication -XX:InitiatingHeapOccupancyPercent=35 -Dlog4j.configuration=file:/opt/spark/conf/log4j.properties -Daws.java.v1.disableDeprecationAnnouncement=true
+spark.driver.extraJavaOptions    -XX:+UseG1GC -XX:+UseStringDeduplication -XX:InitiatingHeapOccupancyPercent=35 -Dlog4j.configuration=file:/opt/spark/conf/log4j.properties -Daws.java.v1.disableDeprecationAnnouncement=true
+
+# --- MinIO (S3A) ---
+spark.hadoop.fs.s3a.impl         org.apache.hadoop.fs.s3a.S3AFileSystem
+spark.hadoop.fs.s3a.endpoint     ${MINIO_ENDPOINT}
+spark.hadoop.fs.s3a.access.key   ${MINIO_ACCESS_KEY}
+spark.hadoop.fs.s3a.secret.key   ${MINIO_SECRET_KEY}
+spark.hadoop.fs.s3a.path.style.access true
+spark.hadoop.fs.s3a.connection.ssl.enabled false
+
+# --- Extensões SQL ---
+spark.sql.extensions             io.delta.sql.DeltaSparkSessionExtension,org.apache.iceberg.spark.extensions.IcebergSparkSessionExtensions
+
+# --- DELTA (default catalog) ---
+# spark_catalog is the default catalog used by unqualified table references.
+# DeltaCatalog wraps the built-in Hive catalog, adding Delta Lake support.
+# NOTE: DeltaCatalog only works registered as "spark_catalog" — Spark wires the built-in
+# session catalog in as its delegate exclusively for that reserved name. Registering it under
+# any other catalog name (e.g. "nexo"/"nexomart") leaves delegate null and breaks DDL with an
+# internal analyzer NPE. That's why both nexo and NexoMart's Delta tables live here too, as
+# their own databases (nexo_bronze/nexo_silver/nexo_gold, nexomart_bronze/nexomart_silver/
+# nexomart_gold), not as separate catalogs — same pattern already used by the AdventureWorks
+# Delta reference (spark_catalog.gold).
+#
+# Governance/catalog backend for this stack is the Hive Metastore (spark_catalog + iceberglake);
+# nexo/nexomart live as databases inside spark_catalog, not as separate catalogs.
+spark.sql.catalog.spark_catalog           org.apache.spark.sql.delta.catalog.DeltaCatalog
+spark.sql.catalog.spark_catalog.warehouse s3a://deltadw/
+spark.hadoop.hive.metastore.uris          ${HIVE_METASTORE_URI}
+
+# --- ICEBERGLAKE (IcebergHiveCatalog — escrita Iceberg via Hive Metastore) ---
+# Catálogo do pipeline AdventureWorks (spark/jobs/advworks/). Não mexer — projeto legado.
+# Spark escreve aqui → Trino lê via connector iceberg + hive metastore (iceberglake catalog).
+# Coexiste com spark_catalog (Delta) porque usa databases distintos no Hive Metastore.
+spark.sql.catalog.iceberglake                            org.apache.iceberg.spark.SparkCatalog
+spark.sql.catalog.iceberglake.catalog-impl               org.apache.iceberg.hive.HiveCatalog
+spark.sql.catalog.iceberglake.uri                        ${HIVE_METASTORE_URI}
+spark.sql.catalog.iceberglake.warehouse                  s3a://deltadw/iceberglake
+spark.sql.catalog.iceberglake.io-impl                    org.apache.iceberg.hadoop.HadoopFileIO
+# HMS standalone não tem tabelas ACID (TXN_COMPONENTS etc.) — locking via Thrift falha.
+# Pipeline tem escritor único (Airflow sequencial), locking desnecessário.
+spark.sql.catalog.iceberglake.hive.lock-enabled          false
+
+# --- NEXO e NEXOMART (databases dentro do spark_catalog, não catálogos à parte) ---
+# nexo: catálogo "oficial da plataforma" (bronze | silver | gold | product | sales | ...).
+# nexomart: projeto NexoMart (dbapi: product/sales/purchasing/warehouse/marketing/person/
+# humanresources). Nenhum dos dois tem catálogo Spark próprio (ver nota acima sobre
+# DeltaCatalog) — cada um usa databases dedicados no spark_catalog, com location própria no
+# MinIO para não colidir com o warehouse padrão:
+#   CREATE DATABASE IF NOT EXISTS spark_catalog.nexo_<layer>     LOCATION 's3a://deltadw/nexo/<layer>.db/'
+#   CREATE DATABASE IF NOT EXISTS spark_catalog.nexomart_<layer> LOCATION 's3a://deltadw/nexomart/<layer>.db/'
+# Trino lê ambos via connector delta_lake (trino/catalog/nexo.properties e
+# trino/catalog/nexomart.properties), mesmo Hive Metastore — o nome do catálogo Trino é só um
+# alias local, não precisa bater com nomes de database. Ver spark/jobs/common/delta.py
+# (write_delta) para o helper que já implementa esse padrão.
+
+# --- Spark 4 behavior ---
+# Spark 4 turns ANSI mode on by default: an invalid cast raises instead of returning NULL. The
+# seeders inject malformed values on purpose (chaos engineering) and the transformers cast them,
+# so keep the Spark 3 semantics until the casts are migrated to try_cast.
+spark.sql.ansi.enabled false
+
+# --- Adaptive Query Execution ---
+spark.sql.adaptive.enabled true
+spark.sql.adaptive.coalescePartitions.enabled true
+spark.sql.adaptive.skewJoin.enabled true
+spark.sql.adaptive.localShuffleReader.enabled true
+
+# --- Delta write tuning ---
+spark.sql.catalog.spark_catalog.write.target-file-size-bytes 536870912
+
+# --- S3A performance ---
+spark.hadoop.fs.s3a.connection.timeout 120000
+spark.hadoop.fs.s3a.connection.establish.timeout 60000
+spark.hadoop.fs.s3a.threads.max 200
+spark.hadoop.fs.s3a.connection.maximum 200
+spark.hadoop.fs.s3a.fast.upload true
+spark.hadoop.fs.s3a.multipart.size 134217728
+spark.hadoop.fs.s3a.multipart.threshold 134217728
+spark.hadoop.fs.s3a.attempts.maximum 10
+spark.sql.legacy.parquet.nanosAsLong true
+
+
+# --- DataFlint Spark UI (JAR baked into image via Dockerfile) ---
+# Live UI (job em execução): http://localhost:4040/dataflint  (porta do driver, container spark-driver)
+# History UI (job concluído): http://localhost:18080 → abra a app → aba "DataFlint"
+# Standard plan view: http://localhost:18080 → app → aba "SQL / DataFrame"
+spark.plugins                                          io.dataflint.spark.SparkDataflintPlugin
+spark.sql.maxMetadataStringLength                      1000
+
+# Iceberg: descobre todos os catálogos automaticamente (iceberglake — pipeline AdventureWorks legado)
+spark.dataflint.iceberg.autoCatalogDiscovery           true
+
+# Delta Lake: coleta metadados e detecta Z-Order
+spark.dataflint.instrument.deltalake.enabled           true
+spark.dataflint.instrument.deltalake.collectZindexFields true
+
+# Spark operations instrumentation (window functions, pandas UDFs)
+# Disabled on Spark 4.1: the TimedExec wrapping makes whole-stage codegen fail to compile (Janino
+# "Invalid character input '#'") and silently fall back to the slower interpreted path.
+spark.dataflint.instrument.spark.enabled               false
+spark.dataflint.instrument.spark.window.enabled        false
+spark.dataflint.instrument.spark.mapInPandas.enabled   false
+
+# Telemetria anônima desabilitada para ambiente local
+spark.dataflint.telemetry.enabled                      false
+
+# --- Packages (Spark 4.1 / Scala 2.13) ---
+# Baked into $SPARK_HOME/jars by spark/Dockerfile and airflow/dockerfile (not listed here):
+#   delta-spark + delta-storage 4.1.0, hadoop-aws 3.4.2 + AWS SDK v2 bundle 2.29.52,
+#   iceberg-spark-runtime-4.1_2.13 1.11.0 (iceberglake, legacy), dataflint-spark4_2.13 0.9.9
+# Resolved via Ivy at submit time (small, driver/JDBC only):
+#   postgresql, mssql-jdbc
+spark.jars.packages  org.postgresql:postgresql:42.7.5,com.microsoft.sqlserver:mssql-jdbc:12.8.1.jre11
