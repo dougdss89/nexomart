@@ -40,7 +40,6 @@ def ingestion_countryregion_silver(spark: SparkSession) -> dict:
                                                      "updated_at",])),
             
             LoggingTransformer(AuditTransformer(layer = "silver")),
-            
         ]
     )
     
