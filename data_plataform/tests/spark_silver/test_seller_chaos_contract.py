@@ -12,6 +12,7 @@ import pytest
 pytest.importorskip("pyspark")
 
 from api.seeder.chaos import apply_seller_chaos  # noqa: E402
+
 from spark.src.domains.person.rules.sellerrisk import SellerRiskTransformer  # noqa: E402
 
 NORMAL_CHARGEBACK = 0.02

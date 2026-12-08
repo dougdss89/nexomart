@@ -44,7 +44,7 @@ def build_seller_silver_transformer() -> BaseTransformer:
             # Fixed schema: inferring it from the full table does not fit in memory.
             LoggingTransformer(
                 ParseJsonTransformer(
-                    ["demographics"], 
+                    ["demographics"],
                     schemas={"demographics": SELLER_DEMOGRAPHICS_DDL},
                 )
             ),
@@ -56,17 +56,26 @@ def build_seller_silver_transformer() -> BaseTransformer:
             # customer silver, not as bare city/country.
             LoggingTransformer(NestTransformer("address")),
             LoggingTransformer(FlattenTransformer(["address_nested"])),
-            LoggingTransformer(NormalizeToTimestamp(["opened_date", 
-                                                     "created_at", 
-                                                     "updated_at",])),
-            
+            LoggingTransformer(
+                NormalizeToTimestamp(
+                    [
+                        "opened_date",
+                        "created_at",
+                        "updated_at",
+                    ]
+                )
+            ),
             LoggingTransformer(NormalizeToDecimal(SELLER_DECIMAL_COLUMNS)),
             LoggingTransformer(FillNullValues(SELLER_FILL_COLUMNS)),
-            
-            LoggingTransformer(NormalizeString(["seller_name", 
-                                                "last_name", 
-                                                *SELLER_FILL_COLUMNS,])),
-            
+            LoggingTransformer(
+                NormalizeString(
+                    [
+                        "seller_name",
+                        "last_name",
+                        *SELLER_FILL_COLUMNS,
+                    ]
+                )
+            ),
             LoggingTransformer(AuditTransformer(layer="silver")),
         ]
     )
@@ -83,8 +92,10 @@ def ingestion_seller_silver(spark: SparkSession) -> dict:
         DeltaMergeWriter(
             validator=validator,
             merge_keys=["seller_id"],
-            cluster_by=["seller_id", 
-                        "date_partition",],
+            cluster_by=[
+                "seller_id",
+                "date_partition",
+            ],
             spark_conf={
                 "spark.databricks.delta.optimizeWrite.enabled": "true",
                 "spark.databricks.delta.autoCompact.enabled": "true",

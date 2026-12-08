@@ -4,12 +4,11 @@ from pyspark.sql import SparkSession
 from spark.src.common.reader import DeltaTableReader, LoggingReader
 from spark.src.common.transformer import CompositeTransformer, LoggingTransformer
 from spark.src.common.writer import DeltaTableWriter, LoggingWriter
-from spark.src.domains.person.rules.customersegment import ClassifyCustomerTransformer
-from spark.src.transformers.audit import AuditTransformer
 from spark.src.domains.person.rules.customerconsent import CustomerConsentTransformer
 from spark.src.domains.person.rules.customerlifecycle import CustomerLifecycleTransformer
+from spark.src.domains.person.rules.customersegment import ClassifyCustomerTransformer
 from spark.src.domains.person.rules.customervalue import CustomerValueTransformer
-
+from spark.src.transformers.audit import AuditTransformer
 
 GOLD_COLUMNS = [
     "customer_id",

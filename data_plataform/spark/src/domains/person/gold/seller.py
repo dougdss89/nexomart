@@ -1,5 +1,5 @@
 import pyspark.sql.functions as F
-from pyspark.sql import SparkSession, DataFrame
+from pyspark.sql import DataFrame, SparkSession
 
 from spark.src.common.reader import DeltaTableReader, LoggingReader
 from spark.src.common.transformer import CompositeTransformer, LoggingTransformer
@@ -50,6 +50,7 @@ GOLD_COLUMNS = [
     "_ingested_at",
     "_source_layer",
 ]
+
 
 def build_seller_gold(
     sellers: DataFrame, countries: DataFrame, reference_date: str | None = None

@@ -15,13 +15,13 @@ with DAG(
     max_active_runs=1,
     tags=["spark", "nexomart", "person"],
 ) as dag:
-    
+
     start = EmptyOperator(task_id="start")
     bronze = person("seller", "bronze")
     silver = person("seller", "silver")
     gold = person("seller", "gold", ["--reference-date", "{{ ds }}"])
     end = EmptyOperator(task_id="end")
-    
+
     start.set_downstream(bronze)
     bronze.set_downstream(silver)
     silver.set_downstream(gold)

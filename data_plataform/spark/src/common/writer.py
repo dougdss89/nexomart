@@ -93,8 +93,9 @@ class DeltaMergeWriter(TableWriter):
 
     def write(self, spark, df, layer, schema, table, partition_column=None) -> Any:
         with session_conf(spark, self._spark_conf):
-            
-            self._validator.validate(spark, self._project, layer, schema, table, df, self._merge_keys)
+            self._validator.validate(
+                spark, self._project, layer, schema, table, df, self._merge_keys
+            )
 
             full_table = qualified_table_name(self._project, layer, schema, table)
             target_table = resolved_table_name(self._project, layer, schema, table)
