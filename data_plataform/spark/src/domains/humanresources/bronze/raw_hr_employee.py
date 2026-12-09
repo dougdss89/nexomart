@@ -6,6 +6,7 @@ from spark.src.common.writer import DeltaTableWriter, LoggingWriter
 from spark.src.transformers.audit import AuditTransformer
 from spark.src.transformers.metadata import MetadataTransformer
 
+
 def ingestion_humanresources_employee(spark: SparkSession) -> dict:
     """Landing --> bronze.
     Copy row as-is from landing layer in parquet format
