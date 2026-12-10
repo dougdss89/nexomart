@@ -1974,3 +1974,18 @@ HAVING MAX(poh.order_date) < NOW() - INTERVAL '90 days'
 ## Conclusion
 
 This document serves as the **single source of truth** for all anomaly types injected into the data. It must be kept up to date whenever new chaos types are added to the seeders.
+
+---
+
+## humanresources.employee (generator rules, 2026-12-10)
+
+Rates are fixed in `dbapi/api/samples/employee.py`; `--min-chaos`/`--max-chaos` do not apply.
+
+| Anomaly | Rate | Gold flag it exercises |
+|---|---|---|
+| Salary below or above the job role band | ~5% | `is_outside_band` |
+| Invalid CPF (`00000000000`, `11111111111`, wrong check digit) | ~2.5% | `cpf_valid` |
+| Invalid e-mail (no TLD, no user, double `@`) | ~2.5% | `email_valid` |
+
+Not anomalies: ~7% of employees are terminated (`enddate`, `is_active=false`), and
+`state_province_id` is NULL when the country has no states in `person.stateprovince`.
