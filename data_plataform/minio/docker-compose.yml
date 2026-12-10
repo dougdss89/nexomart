@@ -37,7 +37,7 @@ services:
       - /data
 
     cpus: "2.0"
-    mem_limit: 8g
+    mem_limit: 6g
 
     volumes:
       # minio-data is a named bind-volume (type=none,o=bind -> see bottom of file) so Docker REFUSES
