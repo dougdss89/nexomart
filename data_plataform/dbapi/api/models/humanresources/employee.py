@@ -31,8 +31,9 @@ class HumanResourcesEmployeeModel(Base, AuditMixin):
 
     # --- Geography and International Expansion ---
     country_id = Column(Integer, ForeignKey("person.countryregion.country_id"), nullable=False)
+    # NULL when the country has no states in person.stateprovince
     state_province_id = Column(
-        Integer, ForeignKey("person.stateprovince.state_province_id"), nullable=False
+        Integer, ForeignKey("person.stateprovince.state_province_id"), nullable=True
     )
     local_currency = Column(String(3), nullable=False, default="BRL")
 
