@@ -8,6 +8,11 @@ from airflow import DAG
 
 person = partial(layer_task, "person")
 
+# 3 workers x 4 cores x 8g: one executor fills a worker. cores.max in multiples of 4
+# splits the cluster: customer gets 2 workers, customer_email gets 1.
+CUSTOMER_CONF = {"spark.cores.max": "8"}
+EMAIL_CONF = {"spark.cores.max": "4"}
+
 with DAG(
     dag_id="nexomart_person_customer_dag",
     default_args={**DEFAULT_ARGS, "retries": 3},
@@ -27,15 +32,23 @@ with DAG(
             "bronze",
             ["--runtime-conf", "spark.sql.shuffle.partitions=64"],
 
-            conf={"spark.executor.memory": "8g"},  # launch-time, goes to spark-submit
+            conf={**CUSTOMER_CONF, 
+                  "spark.executor.memory": "8g",},  # launch-time, goes to spark-submit
         )
-        customer_silver = person("customer", "silver")
+        customer_silver = person("customer", 
+                                 "silver",
+                                 conf= CUSTOMER_CONF,)
 
         customer_bronze.set_downstream(customer_silver)
 
     with TaskGroup("customer_email", prefix_group_id=False) as customer_email:
-        email_bronze = person("customer_email", "bronze")
-        email_silver = person("customer_email", "silver")
+        email_bronze = person("customer_email", 
+                              "bronze", 
+                              conf= EMAIL_CONF,)
+        
+        email_silver = person("customer_email", 
+                              "silver", 
+                              conf= EMAIL_CONF,)
 
         email_bronze.set_downstream(email_silver)
 

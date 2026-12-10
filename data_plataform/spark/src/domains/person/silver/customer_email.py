@@ -7,6 +7,7 @@ from spark.src.common.transformer import CompositeTransformer, LoggingTransforme
 from spark.src.common.writer import DeltaMergeWriter, LoggingWriter
 from spark.src.transformers.audit import AuditTransformer
 from spark.src.transformers.email import EmailFlagTransformer
+from spark.src.transformers.keeplatestkey import KeepLatestTransformer
 from spark.src.transformers.toboolean import NormalizeToBoolean
 from spark.src.transformers.totimestamp import NormalizeToTimestamp
 
@@ -33,7 +34,12 @@ def ingestion_customer_email_silver(spark: SparkSession) -> dict:
 
     transform = CompositeTransformer(
         [
+                        
+            LoggingTransformer(KeepLatestTransformer(["customer_email_id", 
+                                                      "customer_id",])),
+            
             LoggingTransformer(EmailFlagTransformer(["customer_email"])),
+            
             LoggingTransformer(NormalizeToBoolean(["is_primary"])),
             LoggingTransformer(
                 NormalizeToTimestamp(

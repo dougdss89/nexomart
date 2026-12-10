@@ -108,4 +108,8 @@ def ingestion_seller_silver(spark: SparkSession) -> dict:
         reader.read(spark, schema="person", table="seller")
     )
 
-    return writer.write(spark, df, layer="silver", schema="person", table="seller")
+    return writer.write(spark, 
+                        df, 
+                        layer="silver", 
+                        schema="person", 
+                        table="seller",)
