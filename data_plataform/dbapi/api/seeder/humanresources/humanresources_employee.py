@@ -2,9 +2,8 @@ import asyncio
 import os
 import random
 import sys
-import unicodedata
 import uuid
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 
 from api.database import AsyncSessionLocal
 from api.models.humanresources.department import HumanResourcesDepartmentModel
@@ -14,6 +13,7 @@ from api.models.humanresources.employee import HumanResourcesEmployeeModel
 from api.models.humanresources.jobrole import HumanResourcesJobRoleModel
 from api.models.person.country_region import CountryRegionModel
 from api.models.person.state_province import StateProvinceModel
+from api.samples import employee as rules
 from api.schemas.humanresources.humanresources_employee import EmployeeSchema
 from api.utils.cli_common import (
     add_volume_args,
@@ -22,8 +22,7 @@ from api.utils.cli_common import (
     stamp_dimension_history,
 )
 from api.utils.quarantine import get_quarantine, physical_gate
-from faker import Faker
-from sqlalchemy import func, insert, select
+from sqlalchemy import insert, select
 
 # Adjust path to import API modules
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "../../../")))
@@ -31,30 +30,27 @@ sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "../../.
 SCHEMA_NAME = "humanresources"
 TABLE_NAME = "humanresources.employee"
 
-fake = Faker("pt_BR")
 
-# Widened 2026-09-05 — hire_date was hardcoded to a single fixed value (date(2022, 1, 1))
-# for every employee; now randomized across a realistic multi-year range.
-EARLIEST_TRANSACTION_DATE = datetime(2020, 1, 1)
-
-
-def _slug(value: str) -> str:
-    """Lowercase ASCII letters/digits only: Faker's pt_BR names carry spaces and accents, which
-    EmailStr (and any real login id) rejects."""
-    ascii_value = unicodedata.normalize("NFKD", value).encode("ascii", "ignore").decode()
-    return "".join(ch for ch in ascii_value.lower() if ch.isalnum())
-
-
-def generate_role_attributes(role: str, is_manager: bool) -> dict:
-    """Generates JSONB attributes specific to the role."""
-    if role == "SALES":
-        return {
-            "annual_bonus_target_pct": round(random.uniform(5.0, 25.0), 2),
-            "managed_regions": ["SP", "RJ"] if is_manager else ["SP"],
-        }
-    elif role == "PURCHASING":
-        return {"approval_limit": random.randint(10000, 100000)}
-    return {}
+async def load_active_managers(session) -> dict[int, list[int]]:
+    """employee_id of everyone who can have reports today, grouped by hierarchy level."""
+    result = await session.execute(
+        select(HumanResourcesEmployeeModel.employee_id, HumanResourcesJobRoleModel.job_title)
+        .join(
+            HumanResourcesJobRoleModel,
+            HumanResourcesJobRoleModel.jobrole_id == HumanResourcesEmployeeModel.jobrole_id,
+        )
+        .where(
+            HumanResourcesEmployeeModel.is_active.is_(True),
+            HumanResourcesEmployeeModel.enddate.is_(None),
+            HumanResourcesJobRoleModel.job_title.regexp_match(
+                "^(Chief|Diretor|Gerente|Coordenador)"
+            ),
+        )
+    )
+    managers: dict[int, list[int]] = {}
+    for employee_id, title in result.all():
+        managers.setdefault(rules.job_level(title), []).append(employee_id)
+    return managers
 
 
 async def seed_humanresources_employees(
@@ -62,22 +58,22 @@ async def seed_humanresources_employees(
 ):
     """Runs the employee load with full dimensional integrity.
 
-    HumanResources is a critical dimension with no chaos engineering by design (CLAUDE.md);
-    chaos_rate/apply_chaos are accepted only to keep the CLI uniform with the other
-    volume-driven seeders, but have no effect here.
+    The anomalies have fixed rates defined in api/samples/employee.py (salary outside the band,
+    invalid CPF or e-mail); chaos_rate/apply_chaos are accepted only to keep the CLI uniform with
+    the other volume-driven seeders.
     """
     async with AsyncSessionLocal() as session:
-        existing_count = await session.scalar(
-            select(func.count(HumanResourcesEmployeeModel.employee_id))
-        )
-        # 1. Fetch base records (Dimensional Integrity)
+        # 1. Fetch base records (Dimensional Integrity). Only the current version of each role.
         jobs = {
-            row[1]: row[0]
+            row.job_title: row
             for row in (
                 await session.execute(
                     select(
-                        HumanResourcesJobRoleModel.jobrole_id, HumanResourcesJobRoleModel.job_title
-                    )
+                        HumanResourcesJobRoleModel.jobrole_id,
+                        HumanResourcesJobRoleModel.job_title,
+                        HumanResourcesJobRoleModel.min_salary,
+                        HumanResourcesJobRoleModel.max_salary,
+                    ).where(HumanResourcesJobRoleModel.is_current.is_(True))
                 )
             ).all()
         }
@@ -93,7 +89,7 @@ async def seed_humanresources_employees(
             ).all()
         }
         countries = {
-            row[1]: row[0]
+            row[1].strip().upper(): row[0]
             for row in (
                 await session.execute(
                     select(CountryRegionModel.country_id, CountryRegionModel.country_code)
@@ -115,88 +111,101 @@ async def seed_humanresources_employees(
             print("⚠️ Base tables (Jobs, Depts, Geography) are empty! Run the base seeders first.")
             return
 
-        print(
-            f"📣 Generating Corporate Hierarchy | {count:,} employees (existing: {existing_count:,})..."
-        )
+        grouped_titles = rules.titles_by_level(jobs)
+        managers = await load_active_managers(session)
+        today = date.today()
+
+        print(f"📣 Generating Corporate Hierarchy | {count:,} employees...")
 
         q = get_quarantine("humanresources.employee")
 
-        def build_employee(
-            title: str, dept: str, country_code: str, is_mgr: bool, manager_id: int = None
-        ):
-            cid = countries.get(country_code, random.choice(list(countries.values())))
-            sid = random.choice(states_by_country.get(cid, [1]))
+        def build_employee(title: str, dept: str, country_code: str):
+            job = jobs[title]
+            level = rules.job_level(title)
+            cid = countries[country_code]
+            states = states_by_country.get(cid)
 
-            first = fake.first_name()
-            last = fake.last_name()
+            first = rules.fake.first_name()
+            last = rules.fake.last_name()
+            loginid, email = rules.login_and_email(first, last)
+            hire_date = (
+                rules.EARLIEST_HIRE_DATE if level == rules.CEO else rules.draw_hire_date(today)
+            )
+            enddate = rules.draw_enddate(level, hire_date, today)
 
             payload = {
                 "employee_id": 1,  # placeholder for Pydantic validation (gt=0); removed before insert
                 "first_name": first,
                 "last_name": last,
-                "nationalidnumber": f"{random.randint(0, 10**11 - 1):011d}",  # 11 digits, per EmployeeSchema (CPF, numbers only)
-                "loginid": f"{_slug(first)}.{_slug(last)}",
-                "email": f"{_slug(first)}.{_slug(last)}@empresa.com",
-                "birthdate": date(1980, 1, 1),
-                "hire_date": (
-                    datetime.now()
-                    - timedelta(
-                        days=random.randint(1, (datetime.now() - EARLIEST_TRANSACTION_DATE).days)
-                    )
-                ).date(),
-                "jobrole_id": jobs.get(title, random.choice(list(jobs.values()))),
+                "nationalidnumber": rules.valid_cpf(),
+                "loginid": loginid,
+                "email": email,
+                "birthdate": rules.draw_birthdate(hire_date),
+                "hire_date": hire_date,
+                "enddate": enddate,
+                "jobrole_id": job.jobrole_id,
                 "department_id": depts.get(dept, random.choice(list(depts.values()))),
-                "manager_id": manager_id,
+                "manager_id": None,  # assigned level by level right before the insert
                 "country_id": cid,
-                "state_province_id": sid,
-                "role_attributes": generate_role_attributes(
-                    "SALES" if "Vendas" in title else "GENERAL", is_mgr
-                ),
-                "current_salary": random.randint(5000, 25000),
+                # None for countries without states: borrowing another country's state would
+                # create an artificial state/country mismatch
+                "state_province_id": random.choice(states) if states else None,
+                "local_currency": rules.currency_for(country_code),
+                "role_attributes": rules.role_attributes(title),
+                "current_salary": rules.draw_salary(job.min_salary, job.max_salary),
                 "is_current": True,
                 "created_at": datetime.now(),
                 "updated_at": datetime.now(),
-                "is_active": True,
+                "is_active": enddate is None,
                 "row_guid": uuid.uuid4(),
             }
             with q.row(payload):
-                validated_employee = EmployeeSchema(**payload).model_dump()
-                validated_employee.pop(
-                    "employee_id", None
-                )  # let the database's autoincrement take over
-                return validated_employee
+                row = EmployeeSchema(**payload).model_dump()
+                row.pop("employee_id", None)  # let the database's autoincrement take over
+                row["nationalidnumber"], row["email"] = rules.corrupt_contact(
+                    row["nationalidnumber"], row["email"]
+                )
+                return level, row
             return None  # quarantined
 
-        # Hierarchy simulation: the first employee in the batch is always the CEO (only if there
-        # are no employees yet), the rest are generic and linked to real IDs.
-        batch = []
-        if existing_count == 0 and count > 0:
-            if (
-                ceo := build_employee("Chief Executive Officer (CEO)", "executive", "US", True)
-            ) is not None:
+        batch: list[tuple[int, dict]] = []
+        if not managers.get(rules.CEO) and count > 0:
+            if (ceo := build_employee(rules.CEO_TITLE, "executive", "US")) is not None:
                 batch.append(ceo)
 
         while len(batch) < count:
             if (
                 emp := build_employee(
-                    random.choice(list(jobs.keys())),
+                    rules.pick_title(grouped_titles),
                     random.choice(list(depts.keys())),
                     random.choice(list(countries.keys())),
-                    False,
                 )
             ) is not None:
                 batch.append(emp)
 
         q.finish()
 
-        batch = physical_gate(HumanResourcesEmployeeModel, batch)
-        stamp_dimension_history(batch)  # backdate created_at so the landing spans 2020->now
+        inserted = 0
         try:
-            for i in range(0, len(batch), batch_size):
-                stmt = insert(HumanResourcesEmployeeModel).values(batch[i : i + batch_size])
-                await session.execute(stmt)
+            # Top of the org first, so each level can report to ids that already exist.
+            for level in sorted({level for level, _ in batch}):
+                rows = [row for lv, row in batch if lv == level]
+                for row in rows:
+                    row["manager_id"] = rules.pick_manager(level, managers)
+                rows = physical_gate(HumanResourcesEmployeeModel, rows)
+                stamp_dimension_history(rows)  # backdate created_at so the landing spans 2020->now
+                for i in range(0, len(rows), batch_size):
+                    result = await session.execute(
+                        insert(HumanResourcesEmployeeModel)
+                        .values(rows[i : i + batch_size])
+                        .returning(HumanResourcesEmployeeModel.employee_id)
+                    )
+                    ids = result.scalars().all()
+                    inserted += len(ids)
+                    if level < rules.STAFF:
+                        managers.setdefault(level, []).extend(ids)
             await session.commit()
-            print(f"✅ {len(batch)} Employees seeded successfully!")
+            print(f"✅ {inserted} Employees seeded successfully!")
         except Exception as e:
             await session.rollback()
             print(f"❌ Error seeding employees: {e}")
