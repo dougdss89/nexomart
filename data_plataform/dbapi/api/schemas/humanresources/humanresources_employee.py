@@ -63,7 +63,7 @@ class EmployeeSchema(BaseModel):
 
     # --- GEOGRAPHY AND CURRENCY (International Expansion) ---
     country_id: int = Field(gt=0)
-    state_province_id: int = Field(gt=0)
+    state_province_id: int | None = Field(None, gt=0)  # None: country with no states
     local_currency: str = Field("BRL", min_length=3, max_length=3)
 
     # Expanded Polymorphic JSONB
