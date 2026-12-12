@@ -36,6 +36,10 @@ Write-Output "Attaching $VhdPath to WSL2..."
 # Continue around the native call: under Stop, PowerShell 5.1 turns any wsl.exe stderr line
 # into a terminating error before its exit code and message could be logged.
 $ErrorActionPreference = "Continue"
+# WSL revokes the VM's access on detach with the token of whoever booted the VM, often a
+# non-elevated one. Without an explicit ACE for the user, `wsl --unmount` then fails with
+# E_ACCESSDENIED and the disk cannot be remounted until `wsl --shutdown`.
+& icacls.exe $VhdPath /grant "$([Security.Principal.WindowsIdentity]::GetCurrent().Name):(F)" | Out-Null
 $out  = & wsl.exe --mount --vhd $VhdPath --name $Name 2>&1 | ForEach-Object { "$_".Trim() } | Where-Object { $_ }
 $code = $LASTEXITCODE
 $ErrorActionPreference = "Stop"

@@ -9,7 +9,7 @@
 #
 # Sequence: ensure Docker + pgprojeto up -> run retention.sql -> fstrim the ext4 (release freed
 # blocks) -> stop pgprojeto (graceful checkpoint) -> wsl --unmount the vhd -> Optimize-VHD (compact)
-# -> remount + start pgprojeto. The catch block always tries to remount the disk and restart
+# -> remount + start pgprojeto -> bring Airflow back. The catch block always tries to remount the disk and restart
 # pgprojeto so a mid-run failure never leaves the stack down.
 #
 # Guards (added after the 2026-10-24 run, where `wsl --unmount` returned E_ACCESSDENIED, the
@@ -40,6 +40,31 @@ function Test-RealDisk {
 
 # Set by Remount-And-Start: whether the disk and pgprojeto actually came back.
 $script:RemountOk = $false
+# Airflow containers running when the job started; only these are brought back.
+$script:Airflow = @()
+
+# Recreating pgprojeto takes its hostname off the network for a while, which makes the scheduler
+# exit. The scheduler is restarted even if it still looks alive (it may be about to die); webserver
+# and worker are only started if they went down, so running tasks are left alone.
+function Restore-Airflow {
+    if (-not $script:Airflow) { return }
+    $health = ""
+    for ($i = 0; $i -lt 60; $i++) {
+        $health = & docker inspect -f "{{.State.Health.Status}}" pgprojeto 2>$null
+        if ($health -eq "healthy") { break }
+        Start-Sleep 2
+    }
+    if ($health -ne "healthy") { Log "pgprojeto not healthy after 120s -> Airflow not restored"; return }
+    foreach ($c in $script:Airflow) {
+        $verb = if ($c -eq "airflow_scheduler") { "restart" } else { "start" }
+        & docker $verb $c 2>&1 | Out-Null
+        if ($LASTEXITCODE -ne 0) { Log "docker $verb $c failed (exit $LASTEXITCODE)" }
+    }
+    Start-Sleep 20
+    foreach ($c in $script:Airflow) {
+        Log ("{0}: {1}" -f $c, (& docker inspect -f "{{.State.Status}}" $c 2>$null))
+    }
+}
 
 function Remount-And-Start {
     $script:RemountOk = $false
@@ -61,6 +86,7 @@ function Remount-And-Start {
     & wsl.exe -d $Distro -- bash -lc "cd /home/doug/project/data_plataform && docker rm -f pgprojeto >/dev/null 2>&1; docker volume rm postgres_pg-data >/dev/null 2>&1; docker compose --env-file configs/secrets.env -f postgres/docker-compose.yml up -d" 2>&1 | ForEach-Object { "$_" } | Tee-Object -FilePath $Log -Append
     if ($LASTEXITCODE -ne 0) { Log "pgprojeto recreate failed (exit $LASTEXITCODE)"; return }
     $script:RemountOk = $true
+    Restore-Airflow
 }
 
 try {
@@ -77,6 +103,7 @@ try {
         if (-not $ok) { throw "Docker did not become ready within 5 minutes" }
     }
     Log "Docker ready"
+    $script:Airflow = @(& docker ps --filter "name=^airflow_(scheduler|webserver|worker)$" --format "{{.Names}}")
 
     # 2. The data disk and pgprojeto must be up to run retention.
     & wsl.exe -d $Distro -u root -- mountpoint -q $Mount 2>&1 | Out-Null
@@ -105,6 +132,10 @@ try {
     Log "disabling MountPostgresSSD-WSL + stopping pgprojeto for offline compaction"
     Disable-ScheduledTask -TaskName "MountPostgresSSD-WSL" -ErrorAction SilentlyContinue | Out-Null
     & docker stop pgprojeto 2>&1 | Out-Null
+    # WSL revokes the VM's access on detach with the token of whoever booted the VM, often a
+    # non-elevated one. Without an explicit ACE for the user, `wsl --unmount` then fails with
+    # E_ACCESSDENIED and the disk cannot be remounted until `wsl --shutdown`.
+    & icacls.exe $Vhd /grant "$([Security.Principal.WindowsIdentity]::GetCurrent().Name):(F)" | Out-Null
     & wsl.exe --unmount $Vhd 2>&1 | ForEach-Object { "$_" } | Tee-Object -FilePath $Log -Append
     $unmountExit = $LASTEXITCODE
     # Never compact a disk WSL may still hold. A non-zero exit is fatal even if the kernel did
