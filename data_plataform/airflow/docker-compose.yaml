@@ -88,6 +88,8 @@ services:
   airflow-scheduler:
     build: .
     container_name: airflow_scheduler
+    # Exits whenever the metadata DB is unreachable (e.g. nightly Postgres maintenance).
+    restart: unless-stopped
     depends_on:
       airflow-init:
         condition: service_completed_successfully

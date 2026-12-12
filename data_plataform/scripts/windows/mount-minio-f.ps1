@@ -23,6 +23,10 @@ if (-not (Test-Path $VhdPath)) {
     exit 1
 }
 
+# WSL revokes the VM's access on detach with the token of whoever booted the VM, often a
+# non-elevated one. Without an explicit ACE for the user, `wsl --unmount` then fails with
+# E_ACCESSDENIED and the disk cannot be remounted until `wsl --shutdown`.
+& icacls.exe $VhdPath /grant "$([Security.Principal.WindowsIdentity]::GetCurrent().Name):(F)" | Out-Null
 Write-Output "Attaching $VhdPath to WSL2..."
 & wsl.exe --mount --vhd $VhdPath --bare
 # Non-fatal: if it's already attached (e.g. re-run), wsl --mount errors but we can still proceed to mount.

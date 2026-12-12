@@ -17,6 +17,7 @@ Copy-Item "$Repo\mount-minio-f.ps1" $Local -Force
 
 if (-not (Test-Path $Vhd)) {
     New-VHD -Path $Vhd -SizeBytes 600GB -Dynamic | Out-Null
+    & icacls.exe $Vhd /grant "$([Security.Principal.WindowsIdentity]::GetCurrent().Name):(F)" | Out-Null
 }
 
 # Format only when the disk has no minio-f filesystem yet (also covers a vhdx created but never formatted).
