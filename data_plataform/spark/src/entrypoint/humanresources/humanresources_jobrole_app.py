@@ -1,0 +1,37 @@
+import argparse
+
+from pyspark.sql import SparkSession
+
+from spark.src.common.run_config import add_conf_argument, parse_conf
+from spark.src.domains.humanresources.bronze.raw_hr_jobrole import ingestion_humanresources_jobrole
+from spark.src.domains.humanresources.silver.hr_jobrole import ingestion_hrjobrole_silver
+
+LAYERS = ("bronze", "silver")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="humanresources.hrjobrole medallion layer runner")
+    parser.add_argument("--layer", choices=LAYERS, required=True)
+    add_conf_argument(parser)
+    args = parser.parse_args()
+    runtime_conf = parse_conf(args.runtime_conf)
+
+    spark = SparkSession.builder.appName(f"human_resources_jobrole_{args.layer}").getOrCreate()  # type: ignore
+    for key, value in runtime_conf.items():
+        spark.conf.set(key, value)
+
+    try:
+        if args.layer == "bronze":
+            result = ingestion_humanresources_jobrole(spark)
+
+        else:
+            result = ingestion_hrjobrole_silver(spark)
+
+        print(f"[{args.layer}] {result}")
+
+    finally:
+        spark.stop()
+
+
+if __name__ == "__main__":
+    main()
