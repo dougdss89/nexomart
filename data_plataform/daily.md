@@ -7,7 +7,7 @@ Sources: `git log`, `docs/INCIDENTS.md`, and
 the working notes kept across sessions. Dates before 2026-01 come from commit
 dates and messages only, so they carry less detail.
 
-Last updated: 2026-12-05. Branch: `feat/person-seller-table`.
+Last updated: 2026-12-12. Branch: `devbranch`.
 
 Legend: **Done** = shipped or verified live. **Mistake** = something that went
 wrong. **Lesson** = what to do differently. **Open** = not finished.
@@ -709,6 +709,77 @@ by the user from code shown in the chat.
   - the layout changes (`INGEST_LANDING_PARTITION=load_date`, manifest, compactor) were
     uncommitted in the 11-30 entry; not rechecked here.
 
+### 2026-12-10 to 2026-12-12: humanresources.employee medallion pipeline, landing type drift
+
+- **Employee data (12-10, PRs #48 devbranch / #49 main):** the generator was rewritten so the gold
+  rules have something to find (org pyramid with one CEO, managers, terminations, birthdates, valid
+  CPFs, local currency per country), and `migrate_employee_data.py` rewrote the ~243k existing rows
+  once. Backup: `/home/doug/backups/hr_employee_2026-12-10.sql.gz`.
+- **Salary in local currency (12-11):** salaries were drawn from the job band (BRL) and only the
+  label changed, so a JPY or CLP employee looked paid almost nothing once converted. Fixed with
+  `UNITS_PER_BRL` and `to_local()` in `samples/employee.py`, used by the seeder, the mutator and the
+  migration. A one-time SQL update converted 226,341 rows (`updated_at = now()` so ingestion re-lands
+  them); the mutator then rewrote 142 rows in BRL scale and they were converted again. Backup:
+  `/home/doug/backups/hr_employee_fx_2026-12-11.sql.gz`.
+- **Bronze, silver, gold for department, jobrole and employee:** entrypoints
+  `entrypoint/humanresources/humanresources_<table>_app.py`, one DAG per table. The employee silver
+  parses `role_attributes` with a fixed schema. The gold (`humanresources.employee_profile`) runs nine
+  rules in dependency order: org and currency first, then compensation (it compares `salary_brl` with
+  the BRL band), then geography, tenure, age, variable pay, hierarchy and quality. Partitioned by
+  `department_id` (16 values, ~15k rows each; jobrole has 68 with a skew of 1 to 4,911), full
+  overwrite because the hierarchy needs the whole table.
+- **Checked live:** 10 rule tests pass; gold run gave 248,715 rows, 80 columns, no VOID column,
+  mean `compa_ratio` 1.0 in JPY, USD and BRL, 95% of salaries inside the band (2.5% below, 2.5%
+  above, the seeder's 5%), no `manager_missing`, hierarchy depth 4, 12,405 rows with a data-quality
+  flag (6,212 invalid CPFs).
+- **Landing type drift (12-12):** the bronze failed with `DELTA_MERGE_ADD_VOID_COLUMN` and then
+  `SchemaColumnConvertNotSupportedException: DOUBLE vs bigint`. Cause, from the Parquet footers of
+  the 2,800 employee files: `ingestion_common.py` builds each chunk with `pd.DataFrame(rows)`, and
+  pandas types a column from that chunk's values. An integer column with a NULL becomes float64
+  (Parquet DOUBLE); an all-NULL column becomes the null type. `state_province_id` was int64 in 2,730
+  files and DOUBLE in 70; `manager_id`, `enddate` and `effective_enddate` were null-typed in 2,730.
+  Spark takes one file's schema and fails on the others. A cast in the bronze or silver cannot help:
+  the error is in the Parquet scan, before any transformer.
+- **Delta facts learned:** a column that is NULL in every row is registered as `void`, and the
+  merge refuses to add it. Delta only widens a type (`int -> long`); `double -> int` needs the table
+  recreated. A MERGE casts the source to the type the target column already has, so changing the
+  cast in a transformer does not change an existing table. A cast from a transformer only applies
+  when the table is created.
+- **Fixes:** (1) the 74 landing files with DOUBLE ids were rewritten with `pyarrow` (cast to int64,
+  values compared with the byte-exact backup in
+  `/home/doug/backups/landing_employee_double_2026-12-12/`); (2) `ParquetLandingReader` takes
+  `schema_overrides`, applied over the inferred schema in `read()` and `read_paths()`; the employee
+  bronze pins `manager_id`, `state_province_id`, `enddate`, `effective_enddate` (bigint) and
+  `current_salary` (decimal(19,4), precisions differed per file); (3) the writer casts int2, int4 and
+  int8 columns (by the cursor's `type_code`) to the nullable `Int64` (PR #52). The employee bronze and
+  silver tables were dropped and recreated because the first bronze had registered a VOID column.
+  After that the DAG ran green: bronze, silver, gold. A landing file written after the writer fix, with
+  36 NULL ids out of 66 rows, is INT64.
+- **Branches:** the long `feat/hr-department` mixed HR, seller, customer and formatting. It was split
+  from a snapshot (`backup/pre-split-2026-12-12`) into HR, seller and a person/common branch, each
+  from `origin/devbranch`. PRs #52 (landing writer), #53 (seller) and #54 (customer DAG, email dedup,
+  ruff formatting) were merged into `devbranch` and the branches deleted. Main got PR #55 with only
+  what it lacked: the landing writer, the `customer_email` dedup and the cores cap (not merged).
+- **Spark notebook:** `notebooks/spark_explore.ipynb` runs local-mode Spark against the same Hive
+  Metastore and MinIO. It is not tracked (`.git/info/exclude`, plus the jars it needs).
+- **ANSI:** `spark.sql.ansi.enabled` stays false. With it on, the 33 casts over deliberately dirty
+  data would fail the job instead of giving NULL; only 7 use `try_cast`.
+- **Mistake:** `uvx ruff check --fix` ran on the whole repo (33 files changed) because the command
+  that lists the files failed under the `rtk` git wrapper and left the list empty. Reverted with
+  `git restore`; the tree had been clean.
+- **Mistake:** after the branch split the checked-out branch no longer had the customer DAG and
+  email fixes or the landing writer fix, and Airflow reads the working tree. Noticed only after the
+  next failure.
+- **Not verified / open:**
+  - the customer DAG run started 12-12 (cores split 8 + 4 = 12 of 12 seen in the Spark master): the
+    email silver with the dedup has not finished yet;
+  - other tables may still hold old landing files with DOUBLE ids; not scanned;
+  - non-integer all-NULL columns (timestamp, text) still land as the null type; only the employee
+    bronze pins its own;
+  - the employee bronze reads the whole landing with `read()`, not the manifest; not checked
+    whether it appends the same rows on every run (the silver deduplicates with `KeepLatest`);
+  - PR #55 to main is open and unmerged.
+
 ---
 
 ## 4. Mistakes that repeated
@@ -723,6 +794,9 @@ by the user from code shown in the chat.
 | Bind-mount on a late-attached disk | 2026-10-04, 2026-10-11, 2026-10-25 | `make stage`; identify disks by UUID |
 | Files written when only code was asked for | 2026-11-01, 2026-12-05 | In learning sessions show code in the chat; write only on "digita" / "aplica" |
 | Layout chosen without counting objects per run | 2026-09-26, 2026-10-06, 2026-11-28 | Estimate objects per run and file size before picking a partition key; scale workers only after measuring the disk |
+| Column types decided by each batch's data | 2026-08-28 (JSONB), 2026-12-12 (DOUBLE and VOID ids) | Pin the Parquet types from the source database when writing, not from the values of a chunk |
+| Bulk auto-fix without an explicit file list | 2026-12-12 | Build the list first, check it is not empty, never run `--fix` on a default path |
+| Branches split while the running stack reads the working tree | 2026-12-12 | After a split, check the checked-out branch has every fix the stack needs |
 
 ---
 
