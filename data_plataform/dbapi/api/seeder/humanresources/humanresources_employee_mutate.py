@@ -44,6 +44,7 @@ async def mutate(count: int, delete_ratio: float, batch_size: int):
         result = await session.execute(
             select(
                 HumanResourcesEmployeeModel.employee_id,
+                HumanResourcesEmployeeModel.local_currency,
                 HumanResourcesJobRoleModel.job_title,
                 HumanResourcesJobRoleModel.min_salary,
                 HumanResourcesJobRoleModel.max_salary,
@@ -58,7 +59,9 @@ async def mutate(count: int, delete_ratio: float, batch_size: int):
 
         for row in update_rows:
             job = jobs[row["employee_id"]]
-            row["current_salary"] = rules.draw_salary(job.min_salary, job.max_salary)
+            row["current_salary"] = rules.to_local(
+                rules.draw_salary(job.min_salary, job.max_salary), job.local_currency
+            )
 
         today = datetime.combine(date.today(), time.min, tzinfo=UTC)
         terminations = [

@@ -1,6 +1,7 @@
 from abc import ABC, abstractmethod
 
 from pyspark.sql import DataFrame, SparkSession
+from pyspark.sql.types import DataType, StructField, StructType
 
 from spark.src.common.delta import resolved_table_name
 from spark.src.common.logger import get_logger
@@ -37,10 +38,30 @@ class ParquetLandingReader(BaseReader):
         bucket: str = "landing",
         project: str = "nexomart",
         options: dict[str, str] | None = None,
+        schema_overrides: dict[str, DataType] | None = None,
     ):
         self._bucket = bucket
         self._project = project
         self._options = options or {}
+        self._overrides = schema_overrides or {}
+
+    def _load(self, spark: SparkSession, paths: list[str]) -> DataFrame:
+        reader = spark.read.options(**self._options)
+        if not self._overrides:
+            return reader.parquet(*paths)
+        probe = reader.parquet(*paths).schema
+        pinned = StructType(
+            [
+                StructField(
+                    f.name,
+                    self._overrides[f.name] if f.name in self._overrides else f.dataType,
+                    True,
+                )
+                for f in probe
+            ]
+        )
+
+        return reader.schema(pinned).parquet(*paths)
 
     def read(
         self,
@@ -51,7 +72,7 @@ class ParquetLandingReader(BaseReader):
     ) -> DataFrame:
         path = f"s3a://{self._bucket}/{self._project}/{schema}/{table}/*/"
 
-        return spark.read.options(**self._options).parquet(path)
+        return self._load(spark, [path])
 
     supports_manifest = True
 
@@ -61,7 +82,7 @@ class ParquetLandingReader(BaseReader):
         """Loads exactly these files, given relative to the table folder (`<day>/part-*.parquet`,
         as stored in ingestion_control.landing_runs). Nothing is listed."""
         root = f"s3a://{self._bucket}/{self._project}/{schema}/{table}/"
-        return spark.read.options(**self._options).parquet(*[root + p for p in paths])
+        return self._load(spark, [root + p for p in paths])
 
 
 class DeltaTableReader(BaseReader):
