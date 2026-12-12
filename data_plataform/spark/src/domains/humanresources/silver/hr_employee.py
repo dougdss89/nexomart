@@ -37,9 +37,11 @@ def ingestion_hremployee_silver(spark: SparkSession) -> dict:
     transform = CompositeTransformer(
         [
             LoggingTransformer(KeepLatestTransformer(["employee_id"])),
-            LoggingTransformer(CastTypesTransformer({"state_province_id": IntegerType(),
-                                                     "manager_id": IntegerType()},
-                                                )),
+            LoggingTransformer(
+                CastTypesTransformer(
+                    {"state_province_id": IntegerType(), "manager_id": IntegerType()},
+                )
+            ),
             LoggingTransformer(EmailFlagTransformer(["email"])),
             LoggingTransformer(
                 ParseJsonTransformer(

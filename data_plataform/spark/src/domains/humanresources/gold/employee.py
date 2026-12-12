@@ -20,8 +20,8 @@ from spark.src.domains.humanresources.silver.rates import BRL_PER_UNIT
 
 
 def ingestion_hremployee_gold(spark: SparkSession, reference_date: str | None = None) -> dict:
-    """ Silver --> Gold for humanresources_employee recomputed in full on every run
-        referece_date (YYYY-MM-DD) pins the recently calculation; default is today.
+    """Silver --> Gold for humanresources_employee recomputed in full on every run
+    referece_date (YYYY-MM-DD) pins the recently calculation; default is today.
     """
     reader = LoggingReader(DeltaTableReader(layer="silver"))
     writer = LoggingWriter(

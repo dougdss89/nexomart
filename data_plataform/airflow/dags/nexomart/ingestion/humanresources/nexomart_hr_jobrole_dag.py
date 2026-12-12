@@ -15,7 +15,6 @@ with DAG(
     max_active_runs=1,
     tags=["spark", "nexomart", "humanresources"],
 ) as dag:
-    
     start = EmptyOperator(task_id="start")
     bronze = humanresources("jobrole", "bronze")
     silver = humanresources("jobrole", "silver")
@@ -24,4 +23,3 @@ with DAG(
     start.set_downstream(bronze)
     bronze.set_downstream(silver)
     silver.set_downstream(end)
-    

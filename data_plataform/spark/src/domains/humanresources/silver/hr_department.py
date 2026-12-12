@@ -14,7 +14,7 @@ from spark.src.transformers.totimestamp import NormalizeToTimestamp
 
 def ingestion_hrdepartment_silver(spark: SparkSession) -> dict:
     """Bronze to Silver. Transformation for humanresources.department
-        Applying data transfrorm and merge
+    Applying data transfrorm and merge
     """
 
     reader = LoggingReader(IncrementalReader(DeltaTableReader(layer="bronze"), layer="silver"))
@@ -36,9 +36,11 @@ def ingestion_hrdepartment_silver(spark: SparkSession) -> dict:
 
     transform = CompositeTransformer(
         [
-            LoggingTransformer(CastTypesTransformer({"manager_id": IntegerType(),
-                                                     "parent_department_id": IntegerType()})),
-            
+            LoggingTransformer(
+                CastTypesTransformer(
+                    {"manager_id": IntegerType(), "parent_department_id": IntegerType()}
+                )
+            ),
             LoggingTransformer(KeepLatestTransformer(["department_id"])),
             LoggingTransformer(
                 NormalizeToTimestamp(

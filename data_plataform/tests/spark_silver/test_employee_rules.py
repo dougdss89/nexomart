@@ -1,3 +1,4 @@
+# ruff: noqa: E402
 from datetime import date
 from decimal import Decimal
 
@@ -5,17 +6,31 @@ import pytest
 
 pyspark = pytest.importorskip("pyspark")
 
-from pyspark.sql import SparkSession  # noqa: E402
+from pyspark.sql import SparkSession
 
-from spark.src.domains.humanresources.rules.employeeage import EmployeeAgeTransformer  # noqa: E402
-from spark.src.domains.humanresources.rules.employeecompensation import EmployeeCompensationTransformer  # noqa: E402
-from spark.src.domains.humanresources.rules.employeecurrency import EmployeeCurrencyTransformer  # noqa: E402
-from spark.src.domains.humanresources.rules.employeegeography import EmployeeGeographyTransformer  # noqa: E402
-from spark.src.domains.humanresources.rules.employeehierarchy import EmployeeHierarchyTransformer  # noqa: E402
-from spark.src.domains.humanresources.rules.employeeorg import EmployeeOrgTransformer  # noqa: E402
-from spark.src.domains.humanresources.rules.employeequality import EmployeeQualityTransformer  # noqa: E402
-from spark.src.domains.humanresources.rules.employeetenure import EmployeeTenureTransformer  # noqa: E402
-from spark.src.domains.humanresources.rules.employeevariablepay import EmployeeVariablePayTransformer  # noqa: E402
+from spark.src.domains.humanresources.rules.employeeage import EmployeeAgeTransformer
+from spark.src.domains.humanresources.rules.employeecompensation import (
+    EmployeeCompensationTransformer,
+)
+from spark.src.domains.humanresources.rules.employeecurrency import (
+    EmployeeCurrencyTransformer,
+)
+from spark.src.domains.humanresources.rules.employeegeography import (
+    EmployeeGeographyTransformer,
+)
+from spark.src.domains.humanresources.rules.employeehierarchy import (
+    EmployeeHierarchyTransformer,
+)
+from spark.src.domains.humanresources.rules.employeeorg import EmployeeOrgTransformer
+from spark.src.domains.humanresources.rules.employeequality import (
+    EmployeeQualityTransformer,
+)
+from spark.src.domains.humanresources.rules.employeetenure import (
+    EmployeeTenureTransformer,
+)
+from spark.src.domains.humanresources.rules.employeevariablepay import (
+    EmployeeVariablePayTransformer,
+)
 
 REF = "2026-12-10"
 
@@ -38,9 +53,16 @@ def by(df, key="employee_id"):
 
 
 def test_org_join_keeps_unmatched_ids(spark):
-    emp = spark.createDataFrame([(1, 10, 100), (2, 99, 999)], "employee_id int, jobrole_id int, department_id int")
-    jobs = spark.createDataFrame([(10, "analyst", Decimal("3000"), None)], "jobrole_id int, job_title string, min_salary decimal(19,4), max_salary decimal(19,4)")
-    depts = spark.createDataFrame([(100, "finance", "admin")], "department_id int, department_name string, group_name string")
+    emp = spark.createDataFrame(
+        [(1, 10, 100), (2, 99, 999)], "employee_id int, jobrole_id int, department_id int"
+    )
+    jobs = spark.createDataFrame(
+        [(10, "analyst", Decimal("3000"), None)],
+        "jobrole_id int, job_title string, min_salary decimal(19,4), max_salary decimal(19,4)",
+    )
+    depts = spark.createDataFrame(
+        [(100, "finance", "admin")], "department_id int, department_name string, group_name string"
+    )
 
     out = by(EmployeeOrgTransformer(jobs, depts).transform(emp))
 
@@ -51,9 +73,18 @@ def test_org_join_keeps_unmatched_ids(spark):
 
 
 def test_geography_flags_state_of_another_country(spark):
-    emp = spark.createDataFrame([(1, 1, 10), (2, 1, 20), (3, 1, 99)], "employee_id int, country_id int, state_province_id int")
-    countries = spark.createDataFrame([(1, "brazil", "BR", "south america")], "country_id int, country_name string, country_code string, countryregion string")
-    states = spark.createDataFrame([(10, "sao paulo", "SP", 1), (20, "texas", "TX", 2)], "state_province_id int, state_province_name string, state_province_code string, country_id int")
+    emp = spark.createDataFrame(
+        [(1, 1, 10), (2, 1, 20), (3, 1, 99)],
+        "employee_id int, country_id int, state_province_id int",
+    )
+    countries = spark.createDataFrame(
+        [(1, "brazil", "BR", "south america")],
+        "country_id int, country_name string, country_code string, countryregion string",
+    )
+    states = spark.createDataFrame(
+        [(10, "sao paulo", "SP", 1), (20, "texas", "TX", 2)],
+        "state_province_id int, state_province_name string, state_province_code string, country_id int",
+    )
 
     out = by(EmployeeGeographyTransformer(countries, states).transform(emp))
 
@@ -72,11 +103,16 @@ def test_compensation_band_and_compa_ratio(spark):
         (5, None, Decimal("4000"), Decimal("6000")),
         (6, Decimal("5000"), None, None),
     ]
-    df = spark.createDataFrame(rows, "employee_id int, current_salary decimal(19,4), job_min_salary decimal(19,4), job_max_salary decimal(19,4)")
+    df = spark.createDataFrame(
+        rows,
+        "employee_id int, current_salary decimal(19,4), job_min_salary decimal(19,4), job_max_salary decimal(19,4)",
+    )
 
     out = by(EmployeeCompensationTransformer(salary_col="current_salary").transform(df))
 
-    assert out[1]["salary_band_position"] == "within" and out[1]["compa_ratio"] == pytest.approx(1.0)
+    assert out[1]["salary_band_position"] == "within" and out[1]["compa_ratio"] == pytest.approx(
+        1.0
+    )
     assert out[1]["is_outside_band"] is False
     assert out[2]["salary_band_position"] == "below" and out[2]["is_outside_band"] is True
     assert out[3]["salary_band_position"] == "above"
@@ -87,7 +123,12 @@ def test_compensation_band_and_compa_ratio(spark):
 
 def test_currency_conversion_and_missing_rate(spark):
     df = spark.createDataFrame(
-        [(1, "BRL", Decimal("1000")), (2, "usd", Decimal("100")), (3, "EUR", Decimal("100")), (4, None, Decimal("1"))],
+        [
+            (1, "BRL", Decimal("1000")),
+            (2, "usd", Decimal("100")),
+            (3, "EUR", Decimal("100")),
+            (4, None, Decimal("1")),
+        ],
         "employee_id int, local_currency string, current_salary decimal(19,4)",
     )
 
@@ -134,7 +175,9 @@ def test_age_band_placeholder_and_hired_under_age(spark):
     out = by(EmployeeAgeTransformer(reference_date=REF).transform(df))
 
     assert out[1]["age_years"] == 46 and out[1]["age_band"] == "45_54"
-    assert out[1]["birthdate_is_placeholder"] is True and out[3]["birthdate_is_placeholder"] is False
+    assert (
+        out[1]["birthdate_is_placeholder"] is True and out[3]["birthdate_is_placeholder"] is False
+    )
     assert out[2]["hired_under_age"] is False  # exactly 16 at hire
     assert out[3]["hired_under_age"] is False and out[3]["age_band"] == "25_34"
     assert out[4]["age_years"] is None and out[4]["hired_under_age"] is None
@@ -179,7 +222,11 @@ def test_hierarchy_depth_reports_orphans_and_cycles(spark):
     out = by(EmployeeHierarchyTransformer(max_depth=6).transform(df))
 
     assert out[1]["hierarchy_depth"] == 0 and out[1]["has_manager"] is False
-    assert (out[2]["hierarchy_depth"], out[3]["hierarchy_depth"], out[4]["hierarchy_depth"]) == (1, 2, 3)
+    assert (out[2]["hierarchy_depth"], out[3]["hierarchy_depth"], out[4]["hierarchy_depth"]) == (
+        1,
+        2,
+        3,
+    )
     assert out[1]["direct_reports"] == 1 and out[1]["is_manager"] is True
     assert out[4]["direct_reports"] == 0 and out[4]["is_manager"] is False
     assert out[5]["manager_missing"] is True and out[5]["hierarchy_unresolved"] is False
@@ -199,11 +246,16 @@ def test_hierarchy_everyone_without_manager_is_depth_zero(spark):
 
 
 def test_quality_flags(spark):
-    base = dict(
-        nationalidnumber="529.982.247-25", email="ana.silva@empresa.com", loginid="ana.silva",
-        hire_date=date(2022, 1, 1), enddate=None, effective_enddate=None, is_current=True,
-        current_salary=Decimal("5000"),
-    )
+    base = {
+        "nationalidnumber": "529.982.247-25",
+        "email": "ana.silva@empresa.com",
+        "loginid": "ana.silva",
+        "hire_date": date(2022, 1, 1),
+        "enddate": None,
+        "effective_enddate": None,
+        "is_current": True,
+        "current_salary": Decimal("5000"),
+    }
     cases = {
         1: base,
         2: {**base, "nationalidnumber": "529.982.247-26"},
@@ -217,12 +269,25 @@ def test_quality_flags(spark):
         10: {**base, "nationalidnumber": None, "email": None, "loginid": None},
     }
     schema = "employee_id int, nationalidnumber string, email string, loginid string, hire_date date, enddate date, effective_enddate date, is_current boolean, current_salary decimal(19,4)"
-    cols = ["nationalidnumber", "email", "loginid", "hire_date", "enddate", "effective_enddate", "is_current", "current_salary"]
+    cols = [
+        "nationalidnumber",
+        "email",
+        "loginid",
+        "hire_date",
+        "enddate",
+        "effective_enddate",
+        "is_current",
+        "current_salary",
+    ]
     df = spark.createDataFrame([(k, *[v[c] for c in cols]) for k, v in cases.items()], schema)
 
     out = by(EmployeeQualityTransformer().transform(df))
 
-    assert out[1]["cpf_valid"] is True and out[1]["has_dq_issue"] is False and out[1]["dq_issue_count"] == 0
+    assert (
+        out[1]["cpf_valid"] is True
+        and out[1]["has_dq_issue"] is False
+        and out[1]["dq_issue_count"] == 0
+    )
     assert out[2]["cpf_valid"] is False  # wrong check digit
     assert out[3]["cpf_valid"] is False  # all the same digit
     assert out[4]["cpf_valid"] is False
