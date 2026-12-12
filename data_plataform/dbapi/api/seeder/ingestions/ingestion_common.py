@@ -110,6 +110,12 @@ from sqlalchemy import create_engine, text
 LANDING_BUCKET = "landing"
 LANDING_PREFIX = "nexomart"
 DEFAULT_CHUNKSIZE = 100_000
+# Postgres type OIDs of int8, int2 and int4. pandas turns an integer column that has any NULL in a
+# chunk into float64 (written as Parquet DOUBLE) and an all-NULL one into the null type, so the
+# physical type of a column would depend on the data of each chunk and Spark could not read the
+# landing files together (SchemaColumnConvertNotSupportedException). These columns are cast to the
+# nullable Int64, which is always written as Parquet INT64.
+INTEGER_OIDS = {20, 21, 23}
 # Rows buffered per table before the day partitions are flushed. Every fetched chunk is spread over
 # every event date, so writing a part per date per chunk yields ~one tiny file per day per chunk
 # (millions of ~40-row objects for a big backfill, which is slow on MinIO). Buffering this many rows
@@ -526,6 +532,7 @@ def ingest_table(
         else:
             cur.execute(f'SELECT * FROM "{schema}"."{table}"')
         columns = None  # a named cursor's .description is only populated after the first fetch
+        int_columns: list[str] = []
         part = 0
         buffered: dict[
             str, list[pd.DataFrame]
@@ -563,7 +570,10 @@ def ingest_table(
                 break
             if columns is None:
                 columns = [d.name for d in cur.description]
+                int_columns = [d.name for d in cur.description if d.type_code in INTEGER_OIDS]
             raw_chunk = pd.DataFrame(rows, columns=columns)
+            if int_columns:
+                raw_chunk[int_columns] = raw_chunk[int_columns].astype("Int64")
             if has_audit_columns:
                 chunk_stamp = raw_chunk["updated_at"].fillna(raw_chunk["created_at"]).max()
                 if pd.notna(chunk_stamp) and (max_stamp is None or chunk_stamp > max_stamp):
