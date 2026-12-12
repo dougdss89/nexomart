@@ -19,8 +19,7 @@ from spark.src.transformers.totimestamp import NormalizeToTimestamp
 
 
 def ingestion_customer_silver(spark: SparkSession) -> dict:
-    """ Ingestion customer data from raw to silver layer applying data transformations
-    """
+    """Ingestion customer data from raw to silver layer applying data transformations"""
 
     reader = IncrementalReader(LoggingReader(DeltaTableReader(layer="bronze")), layer="silver")
 

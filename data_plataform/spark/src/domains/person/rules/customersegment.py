@@ -56,18 +56,18 @@ class ClassifyCustomerTransformer(BaseTransformer):
         """1+ how many cut points the value reache: higher value, higher income"""
 
         return F.lit(1) + sum((value >= F.lit(col)).cast("int") for col in cuts)
-    
-    def _score(self, value: Column, dimension:str) -> Column:
-        """ Defaults cuts, overriden per customer_type when thresholds_by_type has that dimension"""
-        
+
+    def _score(self, value: Column, dimension: str) -> Column:
+        """Defaults cuts, overriden per customer_type when thresholds_by_type has that dimension"""
+
         score = self._ascending(value, self._t[dimension])
         kind = F.lower(F.trim(F.col(self._type)))
-        
+
         for name, cuts in self._by_type.items():
             if dimension in cuts:
-                score = ((F.when(kind == name.lower(), self._ascending(value, cuts[dimension]))
-                            .otherwise(score)
-                        ))
+                score = F.when(
+                    kind == name.lower(), self._ascending(value, cuts[dimension])
+                ).otherwise(score)
         return score
 
     def transform(self, df: DataFrame) -> DataFrame:

@@ -45,7 +45,15 @@ class SparkDriverSubmitOperator(BaseOperator):
         self._client: docker.DockerClient | None = None
 
     def _build_command(self) -> list[str]:
-        spark_submit = ["/opt/spark/bin/spark-submit", "--master", self.master, "--deploy-mode", "client", "--name", self.name]
+        spark_submit = [
+            "/opt/spark/bin/spark-submit",
+            "--master",
+            self.master,
+            "--deploy-mode",
+            "client",
+            "--name",
+            self.name,
+        ]
         for key, value in self.conf.items():
             spark_submit += ["--conf", f"{key}={value}"]
         if self.verbose:
@@ -60,9 +68,13 @@ class SparkDriverSubmitOperator(BaseOperator):
         try:
             target = self._client.containers.get(self.container)
         except docker.errors.NotFound as exc:
-            raise AirflowException(f"Container {self.container!r} not found; run `make up-spark`.") from exc
+            raise AirflowException(
+                f"Container {self.container!r} not found; run `make up-spark`."
+            ) from exc
         if target.status != "running":
-            raise AirflowException(f"Container {self.container!r} is {target.status}, expected running.")
+            raise AirflowException(
+                f"Container {self.container!r} is {target.status}, expected running."
+            )
 
         self._pidfile = f"/tmp/airflow-driver-{uuid.uuid4().hex}.pid"
         cmd = self._build_command()

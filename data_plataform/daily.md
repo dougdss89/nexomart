@@ -683,6 +683,32 @@ by the user from code shown in the chat.
   - `cluster_by` of country_region silver is not the merge key; optional region -> seller trigger;
   - commit/merge into `devbranch` and the PR (text drafted in chat).
 
+### 2026-12-10: Compaction drain finished; the load-date layout is confirmed
+
+- **Drain done:** the last run (`--workers 2 --max-seconds 0`, started 12-03 17:36 UTC) ended with
+  `36,982/36,982 folders visited, 8,681,624 objects merged into 30,265 files (0 folds,
+  202,023,714 rows), 0 failures` after 472,564 s (5 d 11 h). Unlisted folders went from 41,888
+  (11-30) to 0. Pace varied from 110 to 379 folders/h: recent-date folders hold fewer objects.
+- **Leftover by design:** 4,013 folders with 2 to 9 parts (12,192 objects, 2 with a retry pending).
+  The compactor only merges at `--min-parts 10` (default, `compact_landing.py`), so they stay as
+  they are; each costs at most 9 objects per read. Forcing it (`--min-parts 2`) would take about
+  40 to 60 min at 4.8 obj/s for almost no gain. Decision: leave them.
+- **Load-date layout confirmed on real runs:** `ingestion_control.landing_runs` shows 18 files per
+  run for 31 tables (177k to 321k rows per run), against ~5k objects per run before 11-30. Closes
+  the "confirm ~31 objects" item (it is 18 files; the 31 is the table count).
+- **Back in motion:** `nexomart_seeder_dag` is unpaused and runs every 10 min;
+  `nexomart_ingestion_dag` is unpaused with manual runs of ~23 s each, all green.
+- **Not verified / open:**
+  - each seeder run takes 11 to 14 min on a 10 min schedule, so runs overlap; `max_active_runs`
+    not checked;
+  - the `compact_landing` task at the end of `nexomart_ingestion_dag`: not checked that it runs
+    after the manual runs. Parts-per-folder grew 4,013 -> 4,031 folders (12,192 -> 13,344
+    objects) between two checks, and nothing else is merging them now;
+  - files are a few MB each, far from the 64 MB target (needs a lower ingestion cadence or a
+    size/age gate);
+  - the layout changes (`INGEST_LANDING_PARTITION=load_date`, manifest, compactor) were
+    uncommitted in the 11-30 entry; not rechecked here.
+
 ---
 
 ## 4. Mistakes that repeated
