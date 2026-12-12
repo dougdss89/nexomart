@@ -86,7 +86,9 @@ async def main(args) -> None:
     )
     await conn.execute("SET synchronous_commit = off")
     max_id = await conn.fetchval("SELECT max(customer_id) FROM person.customer")
-    print(f"max customer_id = {max_id:,} | batch = {args.batch_size:,} ids | dry_run = {args.dry_run}")
+    print(
+        f"max customer_id = {max_id:,} | batch = {args.batch_size:,} ids | dry_run = {args.dry_run}"
+    )
 
     await conn.execute(
         "CREATE TEMP TABLE tmp_customer_metrics "
@@ -131,7 +133,12 @@ if __name__ == "__main__":
     parser.add_argument("--database", default="nexomarket_db")
     parser.add_argument("--batch-size", type=int, default=100_000)
     parser.add_argument("--start-id", type=int, default=0)
-    parser.add_argument("--end-id", type=int, default=None, help="stop at this id (exclusive-ish), for parallel workers")
+    parser.add_argument(
+        "--end-id",
+        type=int,
+        default=None,
+        help="stop at this id (exclusive-ish), for parallel workers",
+    )
     parser.add_argument("--max-batches", type=int, default=None)
     parser.add_argument("--dry-run", action="store_true", help="derive but do not write")
     asyncio.run(main(parser.parse_args()))
