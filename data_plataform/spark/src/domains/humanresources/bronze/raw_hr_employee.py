@@ -1,9 +1,11 @@
 from pyspark.sql import SparkSession
+from pyspark.sql.types import IntegerType
 
 from spark.src.common.reader import LoggingReader, ParquetLandingReader
 from spark.src.common.transformer import CompositeTransformer, LoggingTransformer
 from spark.src.common.writer import DeltaTableWriter, LoggingWriter
 from spark.src.transformers.audit import AuditTransformer
+from spark.src.transformers.cleanstringcolumns import CastTypesTransformer
 from spark.src.transformers.metadata import MetadataTransformer
 
 
@@ -18,6 +20,11 @@ def ingestion_humanresources_employee(spark: SparkSession) -> dict:
     writer = LoggingWriter(DeltaTableWriter())
     metadata = CompositeTransformer(
         [
+            LoggingTransformer(
+                CastTypesTransformer(
+                    {"state_province_id": IntegerType(), "manager_id": IntegerType()},
+                )
+            ),
             LoggingTransformer(AuditTransformer("bronze")),
             LoggingTransformer(MetadataTransformer("humanresources_employee")),
         ]
