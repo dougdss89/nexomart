@@ -20,11 +20,11 @@ def ingestion_humanresources_employee(spark: SparkSession) -> dict:
     writer = LoggingWriter(DeltaTableWriter())
     metadata = CompositeTransformer(
         [
-            LoggingTransformer(
-                CastTypesTransformer(
-                    {"state_province_id": IntegerType(), "manager_id": IntegerType()},
-                )
-            ),
+            # LoggingTransformer(
+            #     CastTypesTransformer(
+            #         {"state_province_id": IntegerType(), "manager_id": IntegerType()},
+            #     )
+            # ),
             LoggingTransformer(AuditTransformer("bronze")),
             LoggingTransformer(MetadataTransformer("humanresources_employee")),
         ]
