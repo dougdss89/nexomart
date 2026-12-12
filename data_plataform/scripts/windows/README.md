@@ -38,6 +38,18 @@ no longer idles off while the task is enabled.
 Check it: `Get-ScheduledTaskInfo -TaskName "MountMinioF-WSL"` (LastTaskResult 0), and in WSL
 `mountpoint /mnt/wsl/minio-f`.
 
+## `wsl --unmount` fails with E_ACCESSDENIED
+
+WSL grants the VM access to a vhdx with the caller's token, but revokes it on detach with the token of
+whoever booted the WSL VM. If that was a non-elevated process (a terminal, the keepalive task), the
+revoke fails unless the Windows user has an explicit ACE on the file. The disk is ejected anyway, WSL
+keeps a stale entry for it, and every later mount fails with "Operation not permitted" until
+`wsl --shutdown`. The scripts here grant that ACE; for a disk created by hand:
+
+```powershell
+icacls L:\WSLDisks\postgres-data.vhdx /grant "$env:USERDOMAIN\$env:USERNAME:(F)"
+```
+
 ## One-time disk creation (MinIO)
 
 Create the vhdx once, format it as ext4 with label `minio-f`, from an administrator PowerShell:
