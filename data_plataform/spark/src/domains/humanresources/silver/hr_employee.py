@@ -1,5 +1,5 @@
 from pyspark.sql import SparkSession
-from pyspark.sql.types import IntegerType
+from pyspark.sql.types import IntegerType, TimestampType
 
 from spark.src.common.incremental_reader import IncrementalReader
 from spark.src.common.reader import DeltaTableReader, LoggingReader
@@ -39,7 +39,11 @@ def ingestion_hremployee_silver(spark: SparkSession) -> dict:
             LoggingTransformer(KeepLatestTransformer(["employee_id"])),
             LoggingTransformer(
                 CastTypesTransformer(
-                    {"state_province_id": IntegerType(), "manager_id": IntegerType()},
+                    {
+                        "state_province_id": IntegerType(),
+                        "manager_id": IntegerType(),
+                        "effective_enddate": TimestampType(),
+                    },
                 )
             ),
             LoggingTransformer(EmailFlagTransformer(["email"])),
