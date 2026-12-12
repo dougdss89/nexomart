@@ -86,6 +86,7 @@ def build_rows(employees, jobs, country_codes, states_by_country, executive_dept
 
         loginid, email = rules.login_and_email(emp["first_name"], emp["last_name"])
         cpf, email = rules.corrupt_contact(rules.valid_cpf(), email)
+        local_currency = rules.currency_for(country_codes[country_id])
 
         rows.append(
             {
@@ -95,7 +96,7 @@ def build_rows(employees, jobs, country_codes, states_by_country, executive_dept
                 "manager_id": None,
                 "country_id": country_id,
                 "state_province_id": state_id,
-                "local_currency": rules.currency_for(country_codes[country_id]),
+                "local_currency": local_currency,
                 "nationalidnumber": cpf,
                 "loginid": loginid,
                 "email": email,
@@ -103,7 +104,9 @@ def build_rows(employees, jobs, country_codes, states_by_country, executive_dept
                 "hire_date": hire_date,
                 "enddate": enddate,
                 "role_attributes": json.dumps(rules.role_attributes(title)),
-                "current_salary": rules.draw_salary(job["min_salary"], job["max_salary"]),
+                "current_salary": rules.to_local(
+                    rules.draw_salary(job["min_salary"], job["max_salary"]), local_currency
+                ),
                 "is_active": enddate is None,
             }
         )

@@ -124,6 +124,7 @@ async def seed_humanresources_employees(
             level = rules.job_level(title)
             cid = countries[country_code]
             states = states_by_country.get(cid)
+            local_currency = rules.currency_for(country_code)
 
             first = rules.fake.first_name()
             last = rules.fake.last_name()
@@ -150,9 +151,11 @@ async def seed_humanresources_employees(
                 # None for countries without states: borrowing another country's state would
                 # create an artificial state/country mismatch
                 "state_province_id": random.choice(states) if states else None,
-                "local_currency": rules.currency_for(country_code),
+                "local_currency": local_currency,
                 "role_attributes": rules.role_attributes(title),
-                "current_salary": rules.draw_salary(job.min_salary, job.max_salary),
+                "current_salary": rules.to_local(
+                    rules.draw_salary(job.min_salary, job.max_salary), local_currency
+                ),
                 "is_current": True,
                 "created_at": datetime.now(),
                 "updated_at": datetime.now(),
