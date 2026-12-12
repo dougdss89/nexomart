@@ -65,6 +65,17 @@ CURRENCY_BY_COUNTRY_CODE = {
     "US": "USD",
 }
 
+# Local-currency units per 1 BRL. Fixed on purpose: the 2026-12-11 salary migration used these.
+UNITS_PER_BRL = {
+    "BRL": "1", "USD": "0.18", "EUR": "0.17", "AUD": "0.28", "CAD": "0.25", "JPY": "27",
+    "CLP": "165", "COP": "760", "MXN": "3.3", "PEN": "0.68", "ARS": "180",
+}
+
+
+def to_local(amount_brl: Decimal, currency: str) -> Decimal:
+    """Job bands are in BRL; salaries are stored in the employee's local currency."""
+    return (amount_brl * Decimal(UNITS_PER_BRL[currency])).quantize(Decimal("0.01"))
+
 
 def job_level(title: str) -> int:
     if title == CEO_TITLE:
