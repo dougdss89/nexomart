@@ -72,7 +72,7 @@ CREATE INDEX ix_customer_dem_metrics_last_purchase ON person.customer ((((demogr
 CREATE INDEX ix_customer_dem_metrics_total_orders ON person.customer ((((demographics -> 'metrics') ->> 'count_orders')::integer));
 CREATE INDEX ix_customer_dem_occupation ON person.customer ((((demographics -> 'social') ->> 'occupation')::varchar));
 -- AuditMixin is *supposed* to provide this on every table via a declared_attr Index, but
--- empirically doesn't (see docs/SEEDER_MICROBATCHING.md) — and even if it worked, it
+-- empirically doesn't (see docs/02-engenharia-software/06_SEEDER_MICROBATCHING.md) — and even if it worked, it
 -- wouldn't survive a RENAME-based repartition (stays attached to customer_old, dropped with
 -- it). Recreated explicitly; general-purpose housekeeping here (person_customer_email.py's
 -- fan-out uses customer_id as its watermark instead, since it's already a sequential PK).

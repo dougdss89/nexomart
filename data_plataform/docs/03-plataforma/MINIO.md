@@ -57,7 +57,7 @@ stalled TCP connection during `put_object()` then blocks the calling thread fore
 exception raised, which also means the caller's own retry-with-backoff logic
 (`write_on_minio()` in the same file) never gets a chance to run, since it only fires on a
 caught exception. This was found live on 2026-09-04, chasing an ingestion task stuck for over
-40 minutes. Full incident: `docs/INGESTION_INCREMENTAL.md`.
+40 minutes. Full incident: `docs/04-processamento/INGESTION_INCREMENTAL.md`.
 
 `write_on_minio()` catches `S3Error` (a real error response from MinIO) as well as
 `urllib3.exceptions.HTTPError` and `OSError`, the connection-level failures the timeout now

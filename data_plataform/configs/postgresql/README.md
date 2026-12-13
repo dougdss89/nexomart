@@ -57,7 +57,7 @@ still on its HDD-era I/O defaults, even though the volume is SSD/VM-backed stora
 
 A sequential write benchmark (`dd`) measured a healthy 187MB/s, confirming the disk itself was
 not the bottleneck, this was purely under-tuned settings plus real concurrency from several
-heavy tasks landing in the same scheduling window. See `docs/SEEDER_MICROBATCHING.md`'s
+heavy tasks landing in the same scheduling window. See `docs/02-engenharia-software/06_SEEDER_MICROBATCHING.md`'s
 "Problem 6" for the full investigation, including why `dagrun_timeout` was removed rather than
 tuned (a timed-out task's client process is killed, but the in-flight Postgres query keeps
 running and competing for I/O regardless).
@@ -78,7 +78,7 @@ container-creation time. Recreating `pgprojeto` can crash `airflow_scheduler`'s 
 hard enough to require a manual `docker start airflow_scheduler`, check the scheduler's
 container status after any `pgprojeto` recreate.
 
-Full writeup: `docs/SEEDER_MICROBATCHING.md`, "Problem 5".
+Full writeup: `docs/02-engenharia-software/06_SEEDER_MICROBATCHING.md`, "Problem 5".
 
 ## Data volume
 
@@ -185,7 +185,7 @@ Scan` instead of a seq scan.
 ## `COALESCE(updated_at, created_at)` expression indexes (2026-09-04)
 
 `dbapi/api/seeder/ingestions/ingestion_common.py`'s incremental extraction (see
-`docs/INGESTION_INCREMENTAL.md`) filters every table with
+`docs/04-processamento/INGESTION_INCREMENTAL.md`) filters every table with
 `WHERE COALESCE(updated_at, created_at) > :watermark`. A plain btree index on `created_at`
 (every table already has one) can't be used for that — wrapping a column in `COALESCE(...)`
 isn't sargable against an index built on the bare column, confirmed with `EXPLAIN`: still a Seq

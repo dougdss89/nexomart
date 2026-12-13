@@ -11,7 +11,7 @@ the chain. Left in place only as a manual, mutation-only trigger.
 Was created DISABLED (is_paused_upon_creation=True, schedule=None) pending review of the
 per-table `apply_updates` column choices in each <domain>/<table>_mutate.py (each file says
 up front which columns it touches and why) — that review is done, and so is a full live
-debugging pass (see docs/MUTATOR_DAG_FIXES.md: fixed missing FK imports, an unsafe bulk
+debugging pass (see docs/06-erros-e-solucoes/MUTATOR_DAG_FIXES.md: fixed missing FK imports, an unsafe bulk
 DELETE, and unsafe hard-deletes on FK-referenced tables). Runs hourly now
 (`schedule="0 * * * *"`) — sized well under the seeder's own 15-min cadence since mutation
 is meant to be occasional background CDC noise, not a high-frequency stream. Not wired into

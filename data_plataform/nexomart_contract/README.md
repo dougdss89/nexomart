@@ -52,7 +52,7 @@ Changing a column means changing four places: the `ALTER TABLE` (or migration in
 four agree. The database is never changed by the tests or by the Pydantic/contract files.
 
 In Airflow the tests run as the first task of `nexomart_seeder_dag` (`contract_drift_check`), so a drift blocks
-the run before any seeder writes data. See `docs/AIRFLOW.md`.
+the run before any seeder writes data. See `docs/03-plataforma/AIRFLOW.md`.
 
 Run them inside the worker (where the database is reachable):
 

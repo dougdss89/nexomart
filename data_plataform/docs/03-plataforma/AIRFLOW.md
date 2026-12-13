@@ -12,7 +12,7 @@ Orchestration layer for the platform, running on Astro Runtime 11.4 (Airflow 2.9
 
 | DAG | File | Schedule | `max_active_runs` | `max_active_tasks` |
 |-----|------|----------|--------------------|---------------------|
-| `nexomart_seeder_dag` | `nexomart/seeder/nexomart_seeder_dag.py` | `*/15 * * * *` | 1 | 8 |
+| `nexomart_seeder_dag` | `nexomart/seeder/nexomart_seeder_dag.py` | `*/10 * * * *` | 1 | 8 |
 | `nexomart_mutator_dag` | `nexomart/mutator/nexomart_mutator_dag.py` | `0 * * * *` | 1 | 8 |
 | `nexomart_ingestion_dag` | `nexomart/ingestion/nexomart_ingestion_dag.py` | `None` (triggered by the seeder) | 1 | default |
 
@@ -30,7 +30,7 @@ bulk-insert tasks.
 Per-run volumes are read from `configs/seeders/config.py` (`SCHEMA_RANGES`/`TABLE_RANGES`),
 mirrored in the root `CLAUDE.md`. They were rescaled for a 10-15 minute cadence and had three
 seeders rewritten because their cost scaled with total accumulated history instead of the work
-needed that run. Full analysis: `docs/SEEDER_MICROBATCHING.md`.
+needed that run. Full analysis: `docs/02-engenharia-software/06_SEEDER_MICROBATCHING.md`.
 
 ### Contract drift gate
 
@@ -72,7 +72,7 @@ Rules enforced by each `<domain>/<table>_mutate.py` script (shared driver:
 
 The DAG was created disabled pending review of these rules and a live debugging pass. Both are
 done: full postmortem, including a missing-dependency bug that let the DAG report success
-without running anything, in `docs/MUTATOR_DAG_FIXES.md`.
+without running anything, in `docs/06-erros-e-solucoes/MUTATOR_DAG_FIXES.md`.
 
 ### `nexomart_ingestion_dag`
 
@@ -89,7 +89,7 @@ trigger was removed and reinstated on 2026-09-04: it originally fired without wa
 re-read every table in full, so triggered runs queued up. Incremental extraction is what made it safe to
 bring back. You can still trigger the DAG by hand. Full incident writeup, including a MinIO client that
 had no timeout and a psycopg2 JSONB decode/re-encode round trip that was slowing every row down:
-`docs/INGESTION_INCREMENTAL.md`.
+`docs/04-processamento/INGESTION_INCREMENTAL.md`.
 
 ## `advworks` DAGs
 

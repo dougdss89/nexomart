@@ -190,7 +190,7 @@ runs from racing each other and guarantees `nexomart_ingestion_dag` reads a stab
 `nexomart_seeder_dag.py`'s docstring), and `max_active_tasks=8` is already at the real ceiling
 (`airflow-worker`'s Celery `worker_concurrency=8`) — raising it without also raising
 `worker_concurrency` would do nothing, and raising `worker_concurrency` would reopen the I/O
-contention `docs/SEEDER_MICROBATCHING.md`'s Problem 6 already fixed once. Left both settings
+contention `docs/02-engenharia-software/06_SEEDER_MICROBATCHING.md`'s Problem 6 already fixed once. Left both settings
 alone; the scheduler's own backlog handling resolved the 42 stale runs as `failed` (no
 `start_date` — they never actually executed) once the underlying data was cleaned up, and fresh
 ticks resumed normally.

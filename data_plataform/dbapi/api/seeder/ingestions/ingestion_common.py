@@ -4,7 +4,7 @@ Shared plumbing for the nexomart landing-zone ingestion scripts (dbapi/api/seede
 One script per OLTP schema (see CLAUDE.md's 7 domains) reads every table currently in that
 Postgres schema and lands it as raw Parquet in MinIO's `landing` bucket, under
 `nexomart/<schema>/<table>/<YYYY-MM-DD>/part-<run_ts>-NNNNN.parquet` — the Bronze entry point
-described in docs/nexomart_requisitos.md (FR-03/FR-04). Triggered right after the seeders
+described in docs/01-modelagem-dados/nexomart_requisitos.md (FR-03/FR-04). Triggered right after the seeders
 finish, see the `ingestion` TaskGroup in airflow/dags/nexomart/seeder/nexomart_seeder_dag.py.
 
 Partitioned Hive-style by date, one folder per day, `<schema>/<table>/<YYYY-MM-DD>/part-*.parquet`
@@ -79,7 +79,7 @@ not a replacement for real CDC: it's poll-based (still costs a scan of the *chan
 run, just not the unchanged ones) and has no way to see a row that was updated and then deleted
 between two runs. When CDC (e.g. Debezium/logical replication) lands, it replaces this polling
 watermark with continuous WAL streaming — the day-partitioned Parquet landing structure this
-writes to doesn't need to change either way. See docs/INGESTION_INCREMENTAL.md.
+writes to doesn't need to change either way. See docs/04-processamento/INGESTION_INCREMENTAL.md.
 
 Part counter and compaction (2026-11-28): every run appends one part per day folder it touches,
 and since dimensions' `created_at` is spread over 2020->now (see cli_common.stamp_dimension_history)
@@ -421,7 +421,7 @@ def _write_parquet_with_retry(object_name: str, data: bytes) -> None:
     scanner files during the run, alongside a `put_object` failing with the same error on a
     `marketing.dailyperformance` part — disk I/O contention on WSL2's virtualized disk under
     several concurrent multi-hundred-MB uploads, the same root cause already documented for the
-    seeders in docs/SEEDER_MICROBATCHING.md. Only ever 1 part out of dozens failed per occurrence
+    seeders in docs/02-engenharia-software/06_SEEDER_MICROBATCHING.md. Only ever 1 part out of dozens failed per occurrence
     (confirmed twice), so this is a transient per-request blip, not a systemic problem worth
     giving up parallelism for (unlike the seeders' fix, which serializes 3 specific heavy tasks —
     not appropriate here since any of the 7 schemas' writes could be the one that blips).

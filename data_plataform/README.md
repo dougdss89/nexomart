@@ -255,7 +255,7 @@ Buckets are provisioned automatically by the `minio-init` one-shot container (`m
   MINIO_EXTRA_BUCKETS=landing,bronze,silver,iceberg,deltadw,quarantine
   ```
 
-  `quarantine` holds the rows that seeders reject at validation time, as Parquet with a `payload` column (see [`docs/MINIO.md`](docs/MINIO.md)). `iceberg` is a leftover from the legacy pipeline.
+  `quarantine` holds the rows that seeders reject at validation time, as Parquet with a `payload` column (see [`docs/03-plataforma/MINIO.md`](docs/03-plataforma/MINIO.md)). `iceberg` is a leftover from the legacy pipeline.
 
   To add a bucket, append its name to this variable in `secrets.env` **and** `secrets.env.example`, then run `make up-minio`. No code or compose change is needed.
 
@@ -289,7 +289,7 @@ Four DAGs under `airflow/dags/nexomart/` simulate a live OLTP workload against `
 
 **Single chain.** Each seeder tick runs seed, then mutate, then ingest, so ingestion always reads a consistent state. A `mutator_gate` task lets the 16 mutators run on manual runs and on the first tick of each hour; on the other ticks they are skipped and ingestion still runs (`mutation_done` joins with `ALL_DONE`). Measured at maximum volumes: seeding 178 s (8 tasks in parallel, the slowest being `transaction_history`) plus 80 s for the dependent purchasing tasks, 12 s of mutation, 27 s of ingestion; a manual run took 3 min 39 s.
 
-**Order event log.** `sales.ordereventlog` is a status history with one row per event. `sales_order.py` writes each order's trail together with the order (consistent with `order_status` and `order_date`, about 4.8 events per order), and `sales_order_mutate.py` appends the missing stages when it moves an order forward. Every order ends closed (`finalized` or `canceled`) whatever its age; a share of the closed ones carries the *delayed close* chaos, an operational stall of 7 to 60 days. Orders created before this change have no trail yet (backfill pending). See [`docs/CHAOS_DOCUMENTATION.md`](docs/CHAOS_DOCUMENTATION.md), section 3.10.10.
+**Order event log.** `sales.ordereventlog` is a status history with one row per event. `sales_order.py` writes each order's trail together with the order (consistent with `order_status` and `order_date`, about 4.8 events per order), and `sales_order_mutate.py` appends the missing stages when it moves an order forward. Every order ends closed (`finalized` or `canceled`) whatever its age; a share of the closed ones carries the *delayed close* chaos, an operational stall of 7 to 60 days. Orders created before this change have no trail yet (backfill pending). See [`docs/01-modelagem-dados/CHAOS_DOCUMENTATION.md`](docs/01-modelagem-dados/CHAOS_DOCUMENTATION.md), section 3.10.10.
 
 **Concurrency.** The seeder and mutator use `max_active_runs=1`, so a slow run never overlaps the next tick. The seeder also caps `max_active_tasks=8` to avoid disk I/O contention.
 
@@ -297,13 +297,13 @@ Four DAGs under `airflow/dags/nexomart/` simulate a live OLTP workload against `
 
 **Seeder → ingestion coupling.** The seeder ends with a `trigger_ingestion` task using `wait_for_completion=True`, so the next seeder tick cannot start until ingestion for the current one has finished.
 
-**Incremental ingestion.** Ingestion reads only rows that are new or changed since the last successful run, with a `COALESCE(updated_at, created_at) > watermark` filter per table. Watermarks live in `ingestion_control.watermarks` inside `nexomart_db`. Details and the bugs found building it: [`docs/INGESTION_INCREMENTAL.md`](docs/INGESTION_INCREMENTAL.md).
+**Incremental ingestion.** Ingestion reads only rows that are new or changed since the last successful run, with a `COALESCE(updated_at, created_at) > watermark` filter per table. Watermarks live in `ingestion_control.watermarks` inside `nexomart_db`. Details and the bugs found building it: [`docs/04-processamento/INGESTION_INCREMENTAL.md`](docs/04-processamento/INGESTION_INCREMENTAL.md).
 
 **Historical depth.** Dimension seeders backdate `created_at` to a random point in `[2020-01-01, now]` (and set `updated_at = now()` so the watermark still picks the row up). Fact tables are never backdated: their own event date already spans the same window. This gives the lake deep history to join facts against. Since 2026-11-30 the landing folder is named after the ingestion run's date for every table, so backdating no longer affects the landing layout.
 
-**Mutator safety.** The mutator never hard-deletes a row that is still a foreign-key target, nor the two fan-out parents (`person.customer`, `purchasing.purchaseorderheader`). Those get a soft delete (`is_active = false`). Postmortem: [`docs/MUTATOR_DAG_FIXES.md`](docs/MUTATOR_DAG_FIXES.md).
+**Mutator safety.** The mutator never hard-deletes a row that is still a foreign-key target, nor the two fan-out parents (`person.customer`, `purchasing.purchaseorderheader`). Those get a soft delete (`is_active = false`). Postmortem: [`docs/06-erros-e-solucoes/MUTATOR_DAG_FIXES.md`](docs/06-erros-e-solucoes/MUTATOR_DAG_FIXES.md).
 
-**Volumes.** Per-run volumes are sized for a 10-15 minute cadence (not a daily cron) and live in `configs/seeders/config.py`. Analysis: [`docs/SEEDER_MICROBATCHING.md`](docs/SEEDER_MICROBATCHING.md).
+**Volumes.** Per-run volumes are sized for a 10-15 minute cadence (not a daily cron) and live in `configs/seeders/config.py`. Analysis: [`docs/02-engenharia-software/06_SEEDER_MICROBATCHING.md`](docs/02-engenharia-software/06_SEEDER_MICROBATCHING.md).
 
 `SEEDER_ROOT` and `UV_PROJECT` (paths each DAG uses to shell out to a seeder via `uv run`) come from `configs/secrets.env`, not from the DAG files.
 
@@ -642,7 +642,7 @@ Seeders inject controlled anomalies on every run, with a rate drawn per run betw
 | Incomplete processes | Orders paid but never shipped, open chargeback disputes |
 | Inventory anomalies | Negative quantities, expired products in active stock |
 
-The anomalies are intentional and documented so the Silver layer can detect and fix them. Full catalog per table: [`docs/CHAOS_DOCUMENTATION.md`](docs/CHAOS_DOCUMENTATION.md).
+The anomalies are intentional and documented so the Silver layer can detect and fix them. Full catalog per table: [`docs/01-modelagem-dados/CHAOS_DOCUMENTATION.md`](docs/01-modelagem-dados/CHAOS_DOCUMENTATION.md).
 
 ---
 
@@ -714,7 +714,7 @@ Release numbers are a working plan, not git tags. Check items off as they land.
   - [ ] Airflow DAG `nexomart_bronze_dag` triggered after ingestion
   - [ ] Bronze contracts validated against landing
 - [ ] **v0.8 — Silver layer and data quality**
-  - [ ] Great Expectations suites built from the rules in `docs/CHAOS_DOCUMENTATION.md`
+  - [ ] Great Expectations suites built from the rules in `docs/01-modelagem-dados/CHAOS_DOCUMENTATION.md`
   - [ ] Quarantine tables (`dq_rule_id`, `dq_failure_reason`, `quarantined_at`)
   - [ ] Correction job: `auto_fix` vs `flag_only` policy, MERGE on natural key, rolling-window backfill
   - [ ] Prototype end to end on `marketing`, then generalize to the other 6 domains
@@ -739,8 +739,8 @@ Release numbers are a working plan, not git tags. Check items off as they land.
 - [ ] **v1.2 — NexoBank base:** KYC, digital account, ledger, PIX, cards
 - [ ] **v1.3 — Credit:** consumer credit and seller working capital, with scores computed in Spark and written back to Postgres (reverse ETL)
 - [ ] **v1.4 — Investments:** CDB/LCI/Treasury/funds, daily yield computed in Spark, CDI/Selic/IPCA from the Banco Central public API
-- [ ] **v1.5 — AI/ML:** demand and inventory forecasting first, then semantic search/RAG over the product catalog ([`docs/AI_ML_ROADMAP.md`](docs/AI_ML_ROADMAP.md))
-- [ ] **Backlog:** CDC/Kafka with schema registry and outbox pattern, OpenTelemetry observability, OpenLineage in DAGs, Alembic migrations ([`docs/ENGINEERING_DEBATE_AND_ROADMAP.md`](docs/ENGINEERING_DEBATE_AND_ROADMAP.md))
+- [ ] **v1.5 — AI/ML:** demand and inventory forecasting first, then semantic search/RAG over the product catalog ([`docs/08-roadmap/AI_ML_ROADMAP.md`](docs/08-roadmap/AI_ML_ROADMAP.md))
+- [ ] **Backlog:** CDC/Kafka with schema registry and outbox pattern, OpenTelemetry observability, OpenLineage in DAGs, Alembic migrations ([`docs/08-roadmap/ENGINEERING_DEBATE_AND_ROADMAP.md`](docs/08-roadmap/ENGINEERING_DEBATE_AND_ROADMAP.md))
 
 ---
 
@@ -748,19 +748,23 @@ Release numbers are a working plan, not git tags. Check items off as they land.
 
 | File | Description |
 |------|-------------|
-| [`docs/nexomart_requisitos.md`](docs/nexomart_requisitos.md) | NexoMart functional and non-functional requirements |
-| [`docs/AIRFLOW.md`](docs/AIRFLOW.md) | Airflow DAGs, schedules, and operational notes |
-| [`docs/MINIO.md`](docs/MINIO.md) | MinIO buckets, provisioning, and client configuration |
-| [`docs/INGESTION_INCREMENTAL.md`](docs/INGESTION_INCREMENTAL.md) | Watermark-based incremental ingestion, and the bugs found building it |
-| [`docs/SEEDER_MICROBATCHING.md`](docs/SEEDER_MICROBATCHING.md) | Rescaling the seeders and their DAG for a 10-15 minute cadence |
-| [`docs/MUTATOR_DAG_FIXES.md`](docs/MUTATOR_DAG_FIXES.md) | Bugs found and fixed in the UPDATE/DELETE mutation DAG |
-| [`docs/CHAOS_DOCUMENTATION.md`](docs/CHAOS_DOCUMENTATION.md) | Every anomaly type injected by the seeders, per table |
-| [`docs/MIGRATION_GUIDE.md`](docs/MIGRATION_GUIDE.md) | Migrating a seeder to the chaos engineering + volume limits pattern |
-| [`docs/DYNAMIC_RANDOMIZATION_GUIDE.md`](docs/DYNAMIC_RANDOMIZATION_GUIDE.md) | Using dynamic volume and chaos-rate ranges in a seeder |
-| [`docs/INCIDENTS.md`](docs/INCIDENTS.md) | Postmortems for bugs found in production-ish operation |
-| [`docs/CICD_SETUP.md`](docs/CICD_SETUP.md) | GitHub Actions CI/CD pipeline setup |
-| [`docs/ENGINEERING_DEBATE_AND_ROADMAP.md`](docs/ENGINEERING_DEBATE_AND_ROADMAP.md) | Engineering decisions and technical roadmap |
-| [`docs/AI_ML_ROADMAP.md`](docs/AI_ML_ROADMAP.md) | AI/ML use-case roadmap (demand forecasting, semantic search) |
-| [`docs/walkthrough.md`](docs/walkthrough.md) | Implementation walkthrough for the product domain |
+| [`docs/01-modelagem-dados/nexomart_requisitos.md`](docs/01-modelagem-dados/nexomart_requisitos.md) | NexoMart functional and non-functional requirements |
+| [`docs/03-plataforma/AIRFLOW.md`](docs/03-plataforma/AIRFLOW.md) | Airflow DAGs, schedules, and operational notes |
+| [`docs/03-plataforma/MINIO.md`](docs/03-plataforma/MINIO.md) | MinIO buckets, provisioning, and client configuration |
+| [`docs/04-processamento/INGESTION_INCREMENTAL.md`](docs/04-processamento/INGESTION_INCREMENTAL.md) | Watermark-based incremental ingestion, and the bugs found building it |
+| [`docs/02-engenharia-software/06_SEEDER_MICROBATCHING.md`](docs/02-engenharia-software/06_SEEDER_MICROBATCHING.md) | Rescaling the seeders and their DAG for a 10-15 minute cadence |
+| [`docs/06-erros-e-solucoes/MUTATOR_DAG_FIXES.md`](docs/06-erros-e-solucoes/MUTATOR_DAG_FIXES.md) | Bugs found and fixed in the UPDATE/DELETE mutation DAG |
+| [`docs/01-modelagem-dados/CHAOS_DOCUMENTATION.md`](docs/01-modelagem-dados/CHAOS_DOCUMENTATION.md) | Every anomaly type injected by the seeders, per table |
+| [`docs/02-engenharia-software/03_MIGRATION_GUIDE.md`](docs/02-engenharia-software/03_MIGRATION_GUIDE.md) | Migrating a seeder to the chaos engineering + volume limits pattern |
+| [`docs/02-engenharia-software/04_DYNAMIC_RANDOMIZATION_GUIDE.md`](docs/02-engenharia-software/04_DYNAMIC_RANDOMIZATION_GUIDE.md) | Using dynamic volume and chaos-rate ranges in a seeder |
+| [`docs/06-erros-e-solucoes/INCIDENTS.md`](docs/06-erros-e-solucoes/INCIDENTS.md) | Postmortems for bugs found in production-ish operation |
+| [`docs/02-engenharia-software/05_CICD_SETUP.md`](docs/02-engenharia-software/05_CICD_SETUP.md) | GitHub Actions CI/CD pipeline setup |
+| [`docs/08-roadmap/ENGINEERING_DEBATE_AND_ROADMAP.md`](docs/08-roadmap/ENGINEERING_DEBATE_AND_ROADMAP.md) | Engineering decisions and technical roadmap |
+| [`docs/08-roadmap/AI_ML_ROADMAP.md`](docs/08-roadmap/AI_ML_ROADMAP.md) | AI/ML use-case roadmap (demand forecasting, semantic search) |
+| [`docs/02-engenharia-software/02_walkthrough.md`](docs/02-engenharia-software/02_walkthrough.md) | Implementation walkthrough for the product domain |
 | [`configs/postgresql/README.md`](configs/postgresql/README.md) | PostgreSQL GUC tuning and table partitioning notes |
 | [`nexomart_contract/README.md`](nexomart_contract/README.md) | Data contract layout and drift tests |
+| [`docs/README.md`](docs/README.md) | Documentation index by sector (software, modelling, platform, processing, infra, errors, next steps, roadmap) |
+| [`docs/01-modelagem-dados/ER_MODEL.md`](docs/01-modelagem-dados/ER_MODEL.md) | ER diagram of the 31 OLTP tables with cardinality, DB-enforced versus seeder-enforced relations |
+| [`docs/06-erros-e-solucoes/ERROS_E_SOLUCOES.md`](docs/06-erros-e-solucoes/ERROS_E_SOLUCOES.md) | Errors catalogue: symptom, cause, fix, for the local stack and Databricks |
+| [`docs/08-roadmap/ROADMAP.md`](docs/08-roadmap/ROADMAP.md) | Consolidated roadmap for the local platform and the Databricks project |

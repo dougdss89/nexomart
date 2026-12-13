@@ -316,7 +316,7 @@ stmt = insert(SalesOrderModel).values(orders_with_chaos)
 Volume and chaos are not the only randomized axis. Dimension rows also get a randomized
 **`created_at`**, drawn uniformly from `[2020-01-01, now]`, so the lake gains a full multi-year
 history instead of only the days the DAG ran. (Until 2026-11-30 this also decided the landing
-folder; since then the folder is the ingestion run's date, see `docs/INGESTION_INCREMENTAL.md`.)
+folder; since then the folder is the ingestion run's date, see `docs/04-processamento/INGESTION_INCREMENTAL.md`.)
 This matches the window the fact seeders already use for their event dates, so facts spanning
 2020 to now have dimension rows to join against for every date.
 
@@ -339,7 +339,7 @@ ingestion selects rows via `COALESCE(updated_at, created_at) > watermark`; a bac
 
 **Not backdated** (`cli_common._NO_BACKDATE_TABLES`): the 6 fact tables and
 `purchasing.purchaseorderdetail` / `purchaseorderaudit` (RANGE-partitioned in Postgres by
-`created_at`). See `docs/INGESTION_INCREMENTAL.md` for the full rationale.
+`created_at`). See `docs/04-processamento/INGESTION_INCREMENTAL.md` for the full rationale.
 
 ---
 
@@ -495,8 +495,8 @@ python seeder.py --random \
 - **Range Configuration**: [api/config/seeder_config.py](../config/seeder_config.py)
 - **Example Seeder**: [sales/sales_order_EXAMPLE_WITH_CHAOS.py](./sales/sales_order_EXAMPLE_WITH_CHAOS.py)
 - **Example DAG**: [airflow/dags/EXAMPLE_seeder_dag_with_randomization.py](../../airflow/dags/EXAMPLE_seeder_dag_with_randomization.py)
-- **Chaos Engineering**: [CHAOS_DOCUMENTATION.md](./CHAOS_DOCUMENTATION.md)
-- **General Migration**: [MIGRATION_GUIDE.md](./MIGRATION_GUIDE.md)
+- **Chaos Engineering**: [CHAOS_DOCUMENTATION.md](../01-modelagem-dados/CHAOS_DOCUMENTATION.md)
+- **General Migration**: [03_MIGRATION_GUIDE.md](03_MIGRATION_GUIDE.md)
 - **General Rules**: [CLAUDE.md](../../CLAUDE.md)
 
 ---

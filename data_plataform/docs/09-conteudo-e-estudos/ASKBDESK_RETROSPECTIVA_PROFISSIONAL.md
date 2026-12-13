@@ -3,7 +3,7 @@
 **Context:** this document looks back, impartially, at the body of work done in the
 Ask Bdesk / Customer Success domain (Bronze->Silver->Gold pipeline, KPIs, 3 Genie Agents
 in production, 4 Lakeview dashboards) over ~2026-08-25 to 2026-09-18. It complements
-[`LESSONS_LEARNED_GAB_DATAOPS.md`](LESSONS_LEARNED_GAB_DATAOPS.md), which covers what to
+[`LESSONS_LEARNED_GAB_DATAOPS.md`](../08-roadmap/LESSONS_LEARNED_GAB_DATAOPS.md), which covers what to
 port from GAB's DataOps pipeline to the IcebergLake. This one is about me: what the real
 patterns in that work say about strengths and gaps, both technical and process.
 
@@ -56,7 +56,7 @@ CARD04 + the most recent TS001 rule) were applied via `genie update-space` strai
 the production space, on the same day as a single person's verbal/chat confirmation
 (usually Ewerton). There is no PR, no diff reviewed by a second person, no versioned
 rollback beyond session memory. This is exactly the pattern
-[`LESSONS_LEARNED_GAB_DATAOPS.md`](LESSONS_LEARNED_GAB_DATAOPS.md) describes as mature best
+[`LESSONS_LEARNED_GAB_DATAOPS.md`](../08-roadmap/LESSONS_LEARNED_GAB_DATAOPS.md) describes as mature best
 practice (dual approval, allowlist, auditable trail) — but the Ask Bdesk work itself did
 not follow it, because no such pipeline existed for this domain. **The already-documented
 lesson never closed the loop with practice.**

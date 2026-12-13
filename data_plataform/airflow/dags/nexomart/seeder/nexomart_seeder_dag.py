@@ -29,7 +29,7 @@ regardless of whether the *previous* ingestion run had finished) while ingestion
 every table in full on every run — a one-time full backfill measured that day took 1-2+ hours
 per heavy schema, so triggers stacked up in the queue behind each other, adding to exactly the
 I/O/memory contention this whole file's seeder-side fixes were about. The real fix was making
-ingestion incremental (watermark-based, see docs/INGESTION_INCREMENTAL.md) plus two real
+ingestion incremental (watermark-based, see docs/04-processamento/INGESTION_INCREMENTAL.md) plus two real
 performance bugs found and fixed in `ingestion_common.py` (a MinIO client with no timeout, and a
 psycopg2 JSONB decode/re-encode round-trip) — with those in place, a normal 15-min ingestion run
 only reads what changed and finishes in seconds, not hours. `wait_for_completion=True` this time
@@ -121,14 +121,14 @@ with DAG(
         "dimensional integrity (FKs always read from the database, never made up)"
     ),
     # every 15 min — steady-state timing established 2026-09-02: 9 uncontended runs averaged
-    # 873s (14.5min), min 370s, max 1459s (see docs/SEEDER_MICROBATCHING.md and the DAG-run
+    # 873s (14.5min), min 370s, max 1459s (see docs/02-engenharia-software/06_SEEDER_MICROBATCHING.md and the DAG-run
     # analysis that day). max_active_runs=1 below means a run overrunning 15min just delays the
     # next tick rather than overlapping. Matches the 10-15min target this file's docstring and
     # CLAUDE.md's ranges table were already calibrated for. Was 40min before this, daily before that.
     schedule="*/10 * * * *",
     catchup=False,
     max_active_runs=1,
-    # max_active_tasks reduced from the unset default (16) 2026-08-21: docs/SEEDER_MICROBATCHING.md's
+    # max_active_tasks reduced from the unset default (16) 2026-08-21: docs/02-engenharia-software/06_SEEDER_MICROBATCHING.md's
     # Problem 6 found several heavy bulk_copy() tasks (purchase_detail, purchase_audit,
     # person_customer) fighting for the same disk when scheduled concurrently, inflating
     # person_customer from an isolated 5m28s to 12m49s in the one full clean run measured so far.
@@ -141,7 +141,7 @@ with DAG(
     max_active_tasks=8,
     # dagrun_timeout removed 2026-08-21: a 15min (then 45min) cap kept killing runs mid-flight
     # before the real bottleneck (I/O contention under concurrent heavy COPY tasks — see
-    # docs/SEEDER_MICROBATCHING.md) could even be measured. Worse, the SIGTERM only kills the
+    # docs/02-engenharia-software/06_SEEDER_MICROBATCHING.md) could even be measured. Worse, the SIGTERM only kills the
     # Airflow-side client process, not the in-flight Postgres backend query, so a timed-out run
     # left orphaned COPY/SELECT statements still burning I/O on the server for minutes after
     # Airflow had already marked the task "skipped" — actively making the contention worse.
@@ -334,7 +334,7 @@ with DAG(
 
     # ==================== RESOURCE SERIALIZATION — REMOVED 2026-09-05, was NOT an FK dependency ====================
     # person_customer, purchase_audit, and purchase_detail are the three heaviest bulk_copy()
-    # tasks (docs/SEEDER_MICROBATCHING.md, Problem 6) — nothing in their actual seeder code
+    # tasks (docs/02-engenharia-software/06_SEEDER_MICROBATCHING.md, Problem 6) — nothing in their actual seeder code
     # reads from or depends on either of the other two (verified: neither purchasing seeder
     # references customer data at all). An artificial edge here
     # (`person_customer >> purchase_audit >> purchase_detail`) used to force them to run one at a
@@ -344,6 +344,6 @@ with DAG(
     # random_page_cost were tuned — by removing the edge and watching a live run
     # (scheduled__2026-09-05T11:40:00+00:00): person_customer (55s), purchase_audit (40s) and
     # purchase_detail (14s) all genuinely overlapped in wall-clock time with no inflation. Edge
-    # left removed based on this. See docs/SEEDER_MICROBATCHING.md for the full write-up — watch
+    # left removed based on this. See docs/02-engenharia-software/06_SEEDER_MICROBATCHING.md for the full write-up — watch
     # the next several scheduled runs for any resurgence before fully trusting this on one
     # measurement, and restore the edge if any of these three inflate again.

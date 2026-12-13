@@ -3,7 +3,7 @@
 Engineering journal for the project, grouped by day. Where a day has no single
 story, entries are grouped by PR or branch instead.
 
-Sources: `git log`, `docs/INCIDENTS.md`, and
+Sources: `git log`, `docs/06-erros-e-solucoes/INCIDENTS.md`, and
 the working notes kept across sessions. Dates before 2026-01 come from commit
 dates and messages only, so they carry less detail.
 
@@ -139,7 +139,7 @@ About 25 commits in one day, mostly startup failures found by running the full s
 
 ### 2026-07-12: Incident, `dim_customer` silently never written
 
-Full postmortem in `docs/INCIDENTS.md`.
+Full postmortem in `docs/06-erros-e-solucoes/INCIDENTS.md`.
 
 - **Symptom:** Airflow green, but `iceberglake.silver.dim_customer` did not exist.
 - **Causes (3, stacked):** only 1 Spark worker instead of 3; hardcoded
@@ -155,7 +155,7 @@ Full postmortem in `docs/INCIDENTS.md`.
 ### 2026-08-09: Repo translated to English, study planner
 
 - **Done:** docs and comments translated; `STUDY_PLANNER.md` and content strategy
-  added. Content strategy file renamed to `docs/CONTENT_STRATEGY.md`.
+  added. Content strategy file renamed to `docs/09-conteudo-e-estudos/CONTENT_STRATEGY.md`.
 - **Mistake:** an earlier content-strategy file was never saved to disk, so the
   work lived only in notes. Check the file exists before trusting a summary of it.
 
@@ -236,7 +236,7 @@ About 40M rows landed in MinIO. Three real bugs found against real data:
   partitioning re-applied, MinIO client hang fixed.
 - **Mistakes in `nexomart_mutator_dag` (2026-09-04):** missing FK imports, unsafe
   bulk delete, and hard-deletes on fan-out parents (customer, purchaseorderheader)
-  that silently orphaned child rows. Details in `docs/MUTATOR_DAG_FIXES.md`.
+  that silently orphaned child rows. Details in `docs/06-erros-e-solucoes/MUTATOR_DAG_FIXES.md`.
 - **Done (2026-09-05):** removed an unnecessary serialisation edge between three
   DAG tasks; moved `SEEDER_ROOT` and `UV_PROJECT` out of the DAG files into config;
   added Chile, Peru and Italy to the customer country pool.
@@ -632,8 +632,8 @@ About 40M rows landed in MinIO. Three real bugs found against real data:
   manifest and Bronze read are unchanged (Bronze `date_partition` is `current_date()`). Layout is
   mixed until the drain ends. Backdating `created_at` no longer affects the landing, only data depth.
   A run is KBs to a few MB per table, so 64 MB files need a lower ingestion cadence or a size/age gate.
-- **Docs:** `CLAUDE.md`, `docs/INGESTION_INCREMENTAL.md`, `README.md` and
-  `docs/DYNAMIC_RANDOMIZATION_GUIDE.md` updated to the load-date folder rule.
+- **Docs:** `CLAUDE.md`, `docs/04-processamento/INGESTION_INCREMENTAL.md`, `README.md` and
+  `docs/02-engenharia-software/04_DYNAMIC_RANDOMIZATION_GUIDE.md` updated to the load-date folder rule.
 - **Open:** confirm ~31 objects with a first real ingestion run; bytes-per-row probe for the 64 MB
   question (running); choose the ingestion cadence; finish the backlog drain; commit.
 
@@ -793,7 +793,7 @@ by the user from code shown in the chat.
   values `order_canceled` and `payment_refused`.
 - **Every order ends closed:** older than 7 days is `finalized` 95% / `canceled` 5%; only recent orders
   can be in flight. New chaos *delayed close* (7-60 day stall at one stage, "atraso operacional" in the
-  reason; `docs/CHAOS_DOCUMENTATION.md` 3.10.10).
+  reason; `docs/01-modelagem-dados/CHAOS_DOCUMENTATION.md` 3.10.10).
 - **Mutator:** `sales_order_mutate.py` is forward-only and logs the missing stages through
   `transition_events` (new `prepare_updates` and `on_update` hooks in `run_mutation`).
 - **Single chain:** the 16 mutators moved into `nexomart_seeder_dag` as a `mutation` TaskGroup behind a

@@ -103,7 +103,7 @@ schema:
           Deliberate decision in ingestion_common.py — psycopg2 auto-decodes
           JSONB into a dict, and re-serializing it to JSON before writing
           parquet was an expensive, pointless round-trip (found via py-spy,
-          see docs/INGESTION_INCREMENTAL.md). Real parsing (typed struct)
+          see docs/04-processamento/INGESTION_INCREMENTAL.md). Real parsing (typed struct)
           happens in silver.
         tags: [pii]
         classification: restricted
@@ -182,7 +182,7 @@ customProperties:
     value:
       - version: 1.0.0
         date: "2026-09-05"
-        change: "Initial version, aligned with the incremental ingestion pipeline (docs/INGESTION_INCREMENTAL.md)."
+        change: "Initial version, aligned with the incremental ingestion pipeline (docs/04-processamento/INGESTION_INCREMENTAL.md)."
       - version: 1.1.0
         date: "2026-09-06"
         change: "Converted from the project's ODCS-inspired custom format to real ODCS v3.1.0 (apiVersion/servers/schema.properties/relationships/quality). Non-native concepts (extraction strategy, lineage, changelog) moved into customProperties."

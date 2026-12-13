@@ -2,7 +2,7 @@
 
 > Note: this file is new (the earlier version mentioned in past sessions wasn't
 > found on disk). For now it only contains the content plan for the T3 Book Club (DDD),
-> derived from and aligned with `docs/READING_SCHEDULE.md` (source of truth for the
+> derived from and aligned with `docs/09-conteudo-e-estudos/READING_SCHEDULE.md` (source of truth for the
 > chapters and pages of the personal study plan). The rest of the Consolidated
 > Strategy (personas, Fast Track, Deep Track, NexoMart) can be rebuilt here later if
 > it makes sense to.

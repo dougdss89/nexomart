@@ -1,6 +1,6 @@
 -- Indexes backing the 2026-08-17 fan-out seeder fix (person_customer_email.py,
 -- purchase_purchaseorderdetail.py, purchase_purchaseorderaudit.py — see
--- docs/SEEDER_MICROBATCHING.md). Declared on the ORM models too (so a fresh DB built via
+-- docs/02-engenharia-software/06_SEEDER_MICROBATCHING.md). Declared on the ORM models too (so a fresh DB built via
 -- dbapi/create_tables.py gets them automatically), but that only applies to a brand-new
 -- table — an existing DB (or one rebuilt via the migrations/00{1..5} partitioning scripts)
 -- needs these created explicitly. Safe to re-run (IF NOT EXISTS).

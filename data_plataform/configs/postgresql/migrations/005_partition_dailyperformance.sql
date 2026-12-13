@@ -49,7 +49,7 @@ CREATE INDEX ix_performance_metrics_likes ON marketing.dailyperformance (((metri
 CREATE INDEX ix_performance_metrics_quality_score ON marketing.dailyperformance (((metrics ->> 'quality_score'::text)::integer));
 CREATE INDEX ix_performance_metrics_shares ON marketing.dailyperformance (((metrics ->> 'shares'::text)::integer));
 -- AuditMixin is *supposed* to provide this on every table via a declared_attr Index, but
--- empirically doesn't (see docs/SEEDER_MICROBATCHING.md) — and even if it worked, it
+-- empirically doesn't (see docs/02-engenharia-software/06_SEEDER_MICROBATCHING.md) — and even if it worked, it
 -- wouldn't survive a RENAME-based repartition (stays attached to dailyperformance_old,
 -- dropped with it). Recreated explicitly.
 CREATE INDEX ix_dailyperformance_created_at ON marketing.dailyperformance (created_at);

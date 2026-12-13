@@ -59,7 +59,7 @@ CREATE INDEX ix_audit_trail_action ON purchasing.purchaseorderheader ((((audit_t
 CREATE INDEX ix_audit_trail_date ON purchasing.purchaseorderheader ((((audit_trail[0]) ->> 'date'::text)::character varying));
 CREATE INDEX ix_audit_trail_user_name ON purchasing.purchaseorderheader ((((audit_trail[2]) ->> 'user'::text)::character varying));
 -- AuditMixin is *supposed* to provide this on every table via a declared_attr Index, but
--- empirically doesn't (see docs/SEEDER_MICROBATCHING.md) — and even if it worked, it
+-- empirically doesn't (see docs/02-engenharia-software/06_SEEDER_MICROBATCHING.md) — and even if it worked, it
 -- wouldn't survive a RENAME-based repartition (stays attached to purchaseorderheader_old,
 -- dropped with it). Recreated explicitly, and load-bearing: purchase_purchaseorderdetail.py
 -- and purchase_purchaseorderaudit.py both use created_at as their fan-out watermark, since

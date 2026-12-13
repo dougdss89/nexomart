@@ -1,7 +1,7 @@
 # LinkedIn posts: design patterns series and idea backlog
 
 Working file. Post bodies are in Portuguese (the publishing language); the rest is in English.
-Rules from `docs/CONTENT_STRATEGY.md`: long text, no external link in the post, one question at the end.
+Rules from `docs/09-conteudo-e-estudos/CONTENT_STRATEGY.md`: long text, no external link in the post, one question at the end.
 
 Sources: `data_plataform` (Spark, seeders, infra), `dev_platform` (Databricks, DABs, Terraform),
 `sparkdeveloper` (Spark study project).

@@ -8,7 +8,7 @@ This document explains how to migrate existing seeders to the new pattern with c
 
 | File | Description |
 |---------|-----------|
-| [`CHAOS_DOCUMENTATION.md`](./CHAOS_DOCUMENTATION.md) | Full documentation of every injected anomaly |
+| [`CHAOS_DOCUMENTATION.md`](../01-modelagem-dados/CHAOS_DOCUMENTATION.md) | Full documentation of every injected anomaly |
 | [`api/utils/chaos_engineering.py`](../utils/chaos_engineering.py) | Utility module with chaos engineering functions |
 | [`sales/sales_order_EXAMPLE_WITH_CHAOS.py`](./sales/sales_order_EXAMPLE_WITH_CHAOS.py) | Example seeder with the new rules applied |
 
@@ -261,4 +261,4 @@ Run detection queries (see the "Recommended Tests" section) and check that the c
 
 ---
 
-**Documentation**: For more details on anomaly types, see [`CHAOS_DOCUMENTATION.md`](./CHAOS_DOCUMENTATION.md).
+**Documentation**: For more details on anomaly types, see [`CHAOS_DOCUMENTATION.md`](../01-modelagem-dados/CHAOS_DOCUMENTATION.md).

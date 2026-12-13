@@ -42,7 +42,7 @@ CREATE TABLE warehouse.transactionhistory_other PARTITION OF warehouse.transacti
 
 CREATE INDEX ix_traceability_info_gin ON warehouse.transactionhistory USING gin (traceability_info);
 -- AuditMixin is *supposed* to provide this on every table via a declared_attr Index, but
--- empirically doesn't (see docs/SEEDER_MICROBATCHING.md) — and even if it worked, it
+-- empirically doesn't (see docs/02-engenharia-software/06_SEEDER_MICROBATCHING.md) — and even if it worked, it
 -- wouldn't survive a RENAME-based repartition (stays attached to transactionhistory_old,
 -- dropped with it). Recreated explicitly.
 CREATE INDEX ix_transactionhistory_created_at ON warehouse.transactionhistory (created_at);

@@ -10,7 +10,7 @@ activity in one run" (up to 1M rows per table) — that was fine for a daily cro
 10-15 min cadence turns each run into a micro-batch: a run's row count should be roughly
 (the old daily range) / (runs per day), not the whole day's range every time. Rescaled
 2026-08-17 with a /100 factor (matches ~15min cadence, close enough for ~10min too) —
-see docs/SEEDER_MICROBATCHING.md for the measured task durations that motivated this and
+see docs/02-engenharia-software/06_SEEDER_MICROBATCHING.md for the measured task durations that motivated this and
 the reasoning behind the divisor. If the schedule interval changes meaningfully, rescale
 these again (divisor = target runs/day) rather than leaving stale day-sized ranges in a
 tighter loop.
@@ -18,12 +18,12 @@ tighter loop.
 This alone doesn't fully fix runaway growth for the fan-out seeders (customer_email,
 purchase_detail, purchase_audit) — those derive their count from *pending* parent rows,
 capped by the parent table's own max_count below, not from an independent range here. See
-docs/SEEDER_MICROBATCHING.md for how those were fixed (anti-join + LIMIT instead of a full
+docs/02-engenharia-software/06_SEEDER_MICROBATCHING.md for how those were fixed (anti-join + LIMIT instead of a full
 table diff in Python).
 
 Updated 2026-08-21 (user request, not re-measured): every range that was maxed out at 10,000
 (sales, purchasing, warehouse, person schemas + their heaviest tables) raised to 1,000-50,000 —
-5x the previous ceiling. The 2026-08-17 measurements in docs/SEEDER_MICROBATCHING.md (18m36s
+5x the previous ceiling. The 2026-08-17 measurements in docs/02-engenharia-software/06_SEEDER_MICROBATCHING.md (18m36s
 for a full DAG run at the old 10k ceilings) do NOT cover this range — a max-volume run under the
 new ceilings hasn't been timed and could run considerably longer, especially for
 purchaseorderheader (which also bounds the purchaseorderdetail/purchaseorderaudit fan-out) and
@@ -37,7 +37,7 @@ Updated 2026-08-21 (user request, for a manual test run — not re-measured): sa
 sales.salesorder) raised to 20,000-200,000 (was 1,000-50,000); person (schema + person.customer)
 min raised to 10,000, max unchanged at 50,000 (was 1,000-50,000). purchasing/warehouse and
 person.address were left as-is. Chaos rates unchanged. Given the 18m36s full-DAG measurement at
-10k ceilings (docs/SEEDER_MICROBATCHING.md), a max-volume sales run here (200k rows, 4x the
+10k ceilings (docs/02-engenharia-software/06_SEEDER_MICROBATCHING.md), a max-volume sales run here (200k rows, 4x the
 previous 50k ceiling) is untimed and could run long against the 10-15min DAG cadence — re-measure
 before trusting this in production.
 

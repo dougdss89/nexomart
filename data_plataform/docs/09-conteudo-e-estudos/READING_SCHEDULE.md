@@ -533,7 +533,7 @@ When a reading directly grounds one of the other pillars (e.g., DDIA ch 3 → Sp
 
 ---
 
-![alt text]({88FAC256-41ED-41E3-95B1-500C83FA2C3D}.png)
+![alt text](../_archive/{88FAC256-41ED-41E3-95B1-500C83FA2C3D}.png)
 
 ## Rules to Avoid Giving Up
 
