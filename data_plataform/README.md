@@ -282,10 +282,14 @@ Four DAGs under `airflow/dags/nexomart/` simulate a live OLTP workload against `
 
 | DAG | Schedule | Purpose |
 |-----|----------|---------|
-| `nexomart_seeder_dag` | every 15 minutes (`*/15 * * * *`) | Inserts new rows across all 7 domains, with chaos engineering (see [Chaos Engineering](#chaos-engineering)) |
-| `nexomart_mutator_dag` | hourly (`0 * * * *`) | Applies UPDATE and, where safe, DELETE to rows the seeder already inserted, so a future CDC pipeline gets realistic update/delete events |
+| `nexomart_seeder_dag` | every 10 minutes (`*/10 * * * *`) | One chain per tick: seeders for all 7 domains (with chaos engineering, see [Chaos Engineering](#chaos-engineering)), then the mutators (first tick of each hour), then ingestion |
+| `nexomart_mutator_dag` | none, **keep paused** | Superseded: the mutators now run inside `nexomart_seeder_dag`. Unpausing it would run them a second time, outside the chain. Kept only as a manual, mutation-only trigger |
 | `nexomart_ingestion_dag` | none (triggered by the seeder, or by hand) | Reads from `nexomart_db` and lands raw Parquet into MinIO's `landing` bucket, one file per table per run. Supports a backfill mode |
 | `nexomart_streaming_dag` | `@continuous`, created paused | Low-volume, back-to-back variant of the seeder for streaming studies. Pause `nexomart_seeder_dag` while it runs |
+
+**Single chain.** Each seeder tick runs seed, then mutate, then ingest, so ingestion always reads a consistent state. A `mutator_gate` task lets the 16 mutators run on manual runs and on the first tick of each hour; on the other ticks they are skipped and ingestion still runs (`mutation_done` joins with `ALL_DONE`). Measured at maximum volumes: seeding 178 s (8 tasks in parallel, the slowest being `transaction_history`) plus 80 s for the dependent purchasing tasks, 12 s of mutation, 27 s of ingestion; a manual run took 3 min 39 s.
+
+**Order event log.** `sales.ordereventlog` is a status history with one row per event. `sales_order.py` writes each order's trail together with the order (consistent with `order_status` and `order_date`, about 4.8 events per order), and `sales_order_mutate.py` appends the missing stages when it moves an order forward. Every order ends closed (`finalized` or `canceled`) whatever its age; a share of the closed ones carries the *delayed close* chaos, an operational stall of 7 to 60 days. Orders created before this change have no trail yet (backfill pending). See [`docs/CHAOS_DOCUMENTATION.md`](docs/CHAOS_DOCUMENTATION.md), section 3.10.10.
 
 **Concurrency.** The seeder and mutator use `max_active_runs=1`, so a slow run never overlaps the next tick. The seeder also caps `max_active_tasks=8` to avoid disk I/O contention.
 

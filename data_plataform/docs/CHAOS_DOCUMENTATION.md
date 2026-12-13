@@ -1465,6 +1465,23 @@ WHERE e1.event_date > e2.event_date;
 
 ---
 
+### 3.10.10 Delayed Close (Operational Problem)
+
+**Table**: `sales.ordereventlog` (`event_date`, `event_data.reason`)
+
+**Pattern**: a finalized order whose trail ends in `delivered` but got stuck at some stage (`in_separation`, `item_picked` or `in_transit`/`delivered`) for 7-60 days, then closed. The stuck event's `reason` names the cause after `atraso operacional:` (stock-out, carrier loss, carrier strike, WMS failure, inaccessible address, tax hold). Every order is eventually finalized regardless of age — an order older than 7 days is never left in flight, it is finalized (95%) or canceled (5%) — and this chaos is what makes some of them close abnormally late.
+
+**Detection**:
+```sql
+SELECT salesorder_id, max(event_date) - min(event_date) AS time_to_close
+FROM sales.ordereventlog
+GROUP BY salesorder_id
+HAVING bool_or(event_type = 'delivered') AND max(event_date) - min(event_date) > interval '7 days';
+-- cause: event_data->>'reason' LIKE '%atraso operacional%'
+```
+
+**Correction**: keep the order (it is legitimate, just late); flag it for delivery-SLA reporting and exclude it from the "normal" lead-time baseline.
+
 ## 3.11 Warehouse Anomalies — Transaction History, Inventory, and Location (1-5%)
 
 **Bugs fixed in this section** (code review done by the user before the chaos work, additional findings during implementation):
