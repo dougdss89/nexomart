@@ -575,7 +575,14 @@ def ingest_table(
             if int_columns:
                 raw_chunk[int_columns] = raw_chunk[int_columns].astype("Int64")
             if has_audit_columns:
-                chunk_stamp = raw_chunk["updated_at"].fillna(raw_chunk["created_at"]).max()
+                # to_datetime first: a chunk whose updated_at is all NULL arrives as object dtype, and
+                # fillna on it raises pandas' "downcasting object dtype arrays" FutureWarning once
+                # per chunk. The result is the same Timestamp (finish_run calls .to_pydatetime()).
+                chunk_stamp = (
+                    pd.to_datetime(raw_chunk["updated_at"], utc=True)
+                    .fillna(pd.to_datetime(raw_chunk["created_at"], utc=True))
+                    .max()
+                )
                 if pd.notna(chunk_stamp) and (max_stamp is None or chunk_stamp > max_stamp):
                     max_stamp = chunk_stamp
             partitions = (
