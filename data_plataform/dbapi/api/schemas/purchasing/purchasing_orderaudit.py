@@ -9,8 +9,10 @@ from pydantic import BaseModel, ConfigDict, Field
 class AuditAction(str, Enum):
     CREATED = "created"
     MODIFIED = "modified"
+    SUBMITTED = "submitted"
     APPROVED = "approved"
     REJECTED = "rejected"
+    CANCELED = "canceled"
     CLOSED = "closed"
 
 
