@@ -39,3 +39,10 @@ SALES_EVENT_LOG_TEMPLATES = [
     {"event_type": "in_transit", "reason": "Postado na Transportadora"},
     {"event_type": "delivered", "reason": "Entrega realizada"},
 ]
+
+# Terminal events: a trail that ends in one of these is closed, nothing follows it.
+ORDER_CANCELED_TEMPLATE = {"event_type": "order_canceled", "reason": "Pedido cancelado"}
+PAYMENT_REFUSED_TEMPLATE = {
+    "event_type": "payment_refused",
+    "reason": "Pagamento recusado pela operadora",
+}

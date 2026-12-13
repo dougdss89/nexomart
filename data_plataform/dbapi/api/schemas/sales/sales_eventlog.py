@@ -13,6 +13,9 @@ class SalesEventType(str, Enum):
     IN_SEPARATION = "in_separation"
     IN_TRANSIT = "in_transit"
     DELIVERED = "delivered"
+    # Terminal events: a trail that ends here is closed (see samples/sales_eventlog.py).
+    ORDER_CANCELED = "order_canceled"
+    PAYMENT_REFUSED = "payment_refused"
 
 
 class GPSLocation(BaseModel):

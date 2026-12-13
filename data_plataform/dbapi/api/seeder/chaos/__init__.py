@@ -22,6 +22,7 @@ from api.seeder.chaos.purchasing_chaos import (
     apply_vendor_chaos,
 )
 from api.seeder.chaos.sales_chaos import (
+    apply_delayed_close_chaos,
     apply_eventlog_chaos,
     apply_return_order_chaos,
     apply_sales_order_chaos,
@@ -51,6 +52,7 @@ __all__ = [
     "apply_purchase_audit_chaos",
     "apply_sales_order_chaos",
     "apply_eventlog_chaos",
+    "apply_delayed_close_chaos",
     "apply_return_order_chaos",
     "apply_seller_chaos",
     "apply_transaction_history_chaos",

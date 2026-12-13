@@ -19,7 +19,10 @@ This stage covers the **transactional and ingestion** side, plus the **Spark fou
   Router -> Service -> Repository layering, with the domain seeders and chaos engineering.
 - **Airflow (NexoMart DAGs)** — `nexomart_seeder_dag`, `nexomart_mutator_dag`,
   `nexomart_ingestion_dag`, `nexomart_streaming_dag`: they simulate a live OLTP workload and
-  land it incrementally (watermark-based) into MinIO.
+  land it incrementally (watermark-based) into MinIO. Each seeder tick is one chain (seed,
+  then mutate on the first tick of each hour, then ingest); `nexomart_mutator_dag` is
+  superseded and stays paused. `sales.ordereventlog` keeps one row per order status event,
+  written with the order and by the order mutator.
 - **Spark foundation (Delta Lake)** — `spark/src/`: reusable reader/writer classes, Delta
   helpers (partitioned and MERGE writes), column/table validators, and composable
   transformers (`parseJson`, `flatten`, `explode`, `email`, `splitname`, `extractsize`,

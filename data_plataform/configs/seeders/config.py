@@ -40,6 +40,10 @@ person.address were left as-is. Chaos rates unchanged. Given the 18m36s full-DAG
 10k ceilings (docs/SEEDER_MICROBATCHING.md), a max-volume sales run here (200k rows, 4x the
 previous 50k ceiling) is untimed and could run long against the 10-15min DAG cadence — re-measure
 before trusting this in production.
+
+Updated 2026-12-12 (user request): sales (schema + sales.salesorder) max lowered to 100,000
+(20,000-100,000). sales_order.py now also writes each order's event trail to sales.ordereventlog
+in the same run (no separate cap: orders and events scale together).
 """
 
 from dataclasses import dataclass
@@ -60,10 +64,10 @@ class SchemaRanges:
 SCHEMA_RANGES: dict[str, SchemaRanges] = {
     "sales": SchemaRanges(
         min_count=20_000,
-        max_count=200_000,
+        max_count=100_000,
         min_chaos=0.05,
         max_chaos=0.10,
-        description="Normal runs (20k) to peak demand (200k) per ~10-15min DAG run — bumped 2026-08-21 for testing, was 1k-50k",
+        description="Normal runs (20k) to peak demand (100k) per ~10-15min DAG run — bumped 2026-08-21 for testing (was 1k-50k), max lowered 200k -> 100k 2026-12-12",
     ),
     "purchasing": SchemaRanges(
         min_count=1_000,
@@ -115,10 +119,12 @@ SCHEMA_RANGES: dict[str, SchemaRanges] = {
 TABLE_RANGES: dict[str, SchemaRanges] = {
     "sales.salesorder": SchemaRanges(
         min_count=20_000,
-        max_count=200_000,
+        max_count=100_000,
         min_chaos=0.05,
         max_chaos=0.10,
-        description="Primary sales fact table, per ~10-15min run — bumped 2026-08-21 for testing, was 1k-50k, no absolute ceiling",
+        description="Primary sales fact table, per ~10-15min run — bumped 2026-08-21 for testing (was 1k-50k), max lowered 200k -> 100k 2026-12-12, no absolute ceiling. "
+        "Every order also writes its event trail to sales.ordereventlog in the same run, "
+        "so events follow orders (not capped separately): ~4.8 events/order, i.e. ~95k-480k events per run.",
     ),
     "sales.sales_return_order": SchemaRanges(
         min_count=50,
