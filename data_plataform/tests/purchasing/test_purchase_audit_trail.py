@@ -9,12 +9,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "dbapi"))
 
 pytest.importorskip("sqlalchemy")
 
+from api.samples.purchase_audit import APPROVER_ACTIONS, trail_for_status
 from api.schemas.purchasing.purchasing_orderaudit import AuditAction
-from api.seeder.purchasing.purchase_purchaseorderaudit import (
-    APPROVER_ACTIONS,
-    get_purchase_order_audit,
-    trail_for_status,
-)
+from api.seeder.purchasing.purchase_purchaseorderaudit import get_purchase_order_audit
 
 NOW = datetime(2026, 12, 13, 12, 0, 0)
 REQUESTERS = [1, 2, 3]
