@@ -15,6 +15,14 @@ Once seeding for a run is fully done, the final `trigger_ingestion` task trigger
 schemas into MinIO's nexomart landing zone — seeder -> ingestion, never interleaved with seeding
 itself, so each ingestion run reads a stable snapshot.
 
+One chain per tick: seeders -> mutation -> ingestion. Once an hour (the first */10 tick of the
+hour; every manual run too) `mutator_gate` lets the `mutation` group run — the CDC-style
+UPDATE/soft-DELETE seeders (<table>_mutate.py, formerly the separate hourly
+nexomart_mutator_dag) — between the seeders and the ingestion trigger. That keeps a single
+writer at a time (seeders and mutators never overlap), a single ingestion run per tick, and a
+snapshot where an order's new status and its ordereventlog event are both committed. A mutator
+failure does not block ingestion (`mutation_done` runs on all_done); a seeder failure still does.
+
 This auto-trigger was removed 2026-09-04 and reinstated the same day once the actual problem was
 fixed. It originally ran `wait_for_completion=False` (fire-and-forget on every 15-min run
 regardless of whether the *previous* ingestion run had finished) while ingestion itself re-read
@@ -42,8 +50,10 @@ from typing import Any
 
 from airflow.operators.bash import BashOperator
 from airflow.operators.dummy import DummyOperator
+from airflow.operators.python import ShortCircuitOperator
 from airflow.operators.trigger_dagrun import TriggerDagRunOperator
 from airflow.utils.task_group import TaskGroup
+from airflow.utils.trigger_rule import TriggerRule
 
 from airflow import DAG
 
@@ -60,6 +70,14 @@ DEFAULT_ARGS: dict[str, Any] = {
     "retry_delay": timedelta(minutes=5),
     "email_on_failure": False,
 }
+
+
+def should_mutate(**context: Any) -> bool:
+    """Gate for the hourly mutation stage: the first */10 tick of each hour, plus every manual run
+    (so a hand-triggered run exercises the whole chain)."""
+    if context["dag_run"].run_type == "manual":
+        return True
+    return context["logical_date"].minute < 10
 
 
 def seeder_task(task_id: str, relative_path: str, extra_args: str = "") -> BashOperator:
@@ -217,7 +235,6 @@ with DAG(
         sales_special_offer_product: BashOperator = seeder_task(
             "sales_special_offer_product", "sales/sales_special_offer_product.py"
         )
-        sales_eventlog: BashOperator = seeder_task("sales_eventlog", "sales/sales_eventlog.py")
         product_embedding: BashOperator = seeder_task(
             "product_embedding", "product/product_embedding.py"
         )
@@ -226,6 +243,43 @@ with DAG(
         )
 
         marketing_campaign >> marketing_adgroup >> marketing_ads >> marketing_daily_performance
+
+    # ==================== MUTATION (hourly, after the seeders, before ingestion) ====================
+    # ignore_downstream_trigger_rules=False: on a skipped tick only the mutation tasks are skipped,
+    # not mutation_done / trigger_ingestion (the default True would skip the whole rest of the DAG).
+    mutator_gate: ShortCircuitOperator = ShortCircuitOperator(
+        task_id="mutator_gate",
+        python_callable=should_mutate,
+        ignore_downstream_trigger_rules=False,
+    )
+    with TaskGroup(group_id="mutation") as mutation:
+        # sales.* and audit-type tables only ever get a soft delete (is_active=false) — that rule
+        # lives in each script's HARD_DELETE_ALLOWED, not here. No cross-table ordering: each
+        # script only samples and mutates rows already in its own table.
+        for mutation_task_id, mutation_script in [
+            ("sales_order", "sales/sales_order_mutate.py"),
+            ("sales_return_order", "sales/sales_return_order_mutate.py"),
+            ("sales_seller", "sales/sales_seller_mutate.py"),
+            ("sales_eventlog", "sales/sales_eventlog_mutate.py"),
+            ("purchase_audit", "purchasing/purchase_purchaseorderaudit_mutate.py"),
+            ("purchase_header", "purchasing/purchase_purchaseorderheader_mutate.py"),
+            ("purchase_detail", "purchasing/purchase_purchaseorderdetail_mutate.py"),
+            ("purchase_vendor", "purchasing/purchase_purchaseorder_vendor_mutate.py"),
+            ("person_customer", "person/person_customer_mutate.py"),
+            ("person_customer_email", "person/person_customer_email_mutate.py"),
+            ("transaction_history", "warehouse/transaction_history_mutate.py"),
+            ("product_inventory", "warehouse/product_inventory_mutate.py"),
+            ("product", "product/product_mutate.py"),
+            ("marketing_campaign", "marketing/marketing_campaign_mutate.py"),
+            ("marketing_daily_performance", "marketing/marketing_daily_performance_mutate.py"),
+            ("hr_employee", "humanresources/humanresources_employee_mutate.py"),
+        ]:
+            seeder_task(mutation_task_id, mutation_script)
+    # Join that always succeeds once the mutation tasks are done, skipped or failed, so a mutator
+    # problem (or a skipped tick) never blocks the ingestion trigger below.
+    mutation_done: DummyOperator = DummyOperator(
+        task_id="mutation_done", trigger_rule=TriggerRule.ALL_DONE
+    )
 
     # ==================== TRIGGER INGESTION (separate DAG: nexomart_ingestion_dag) ====================
     # Fires only after ALL seeding for this DAG run is done (edge added below:
@@ -267,18 +321,16 @@ with DAG(
     purchase_header >> purchase_detail
     marketing_channel >> marketing_campaign
     [sales_special_offer, product] >> sales_special_offer_product
-    sales_order >> sales_eventlog
     product >> product_embedding
     person_customer >> person_customer_email
 
     # -> trigger_ingestion (seeder -> ingestion: only once every seeder in this run has finished)
-    (
-        start_seeder
-        >> contract_drift_check
-        >> [master_data, dimensions, facts, derived]
-        >> trigger_ingestion
-        >> end_seeder
-    )
+    start_seeder >> contract_drift_check >> [master_data, dimensions, facts, derived]
+    # seeders -> (hourly) mutation -> ingestion. The direct seeders >> trigger_ingestion edge keeps
+    # a seeder failure blocking ingestion even though mutation_done runs on all_done.
+    [master_data, dimensions, facts, derived] >> mutator_gate >> mutation >> mutation_done
+    [master_data, dimensions, facts, derived] >> trigger_ingestion
+    mutation_done >> trigger_ingestion >> end_seeder
 
     # ==================== RESOURCE SERIALIZATION — REMOVED 2026-09-05, was NOT an FK dependency ====================
     # person_customer, purchase_audit, and purchase_detail are the three heaviest bulk_copy()

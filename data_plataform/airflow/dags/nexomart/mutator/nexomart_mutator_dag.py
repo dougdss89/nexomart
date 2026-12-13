@@ -3,6 +3,11 @@ nexomart_mutator_dag — CDC mutation companion to nexomart_seeder_dag: runs UPD
 DELETE against rows nexomart_seeder_dag already inserted, so a future Debezium+Kafka
 pipeline has non-INSERT events to capture (see dbapi/api/utils/mutator_common.py).
 
+SUPERSEDED 2026-12-12: the mutation stage now runs inside nexomart_seeder_dag (hourly, between the
+seeders and the ingestion trigger — see that file's docstring), so seeders, mutators and ingestion
+never overlap. Keep THIS DAG paused; unpausing it would run every mutator a second time, outside
+the chain. Left in place only as a manual, mutation-only trigger.
+
 Was created DISABLED (is_paused_upon_creation=True, schedule=None) pending review of the
 per-table `apply_updates` column choices in each <domain>/<table>_mutate.py (each file says
 up front which columns it touches and why) — that review is done, and so is a full live

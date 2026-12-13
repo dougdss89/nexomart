@@ -107,16 +107,16 @@ Since 2026-11-30 the landing folder is named after the ingestion run's own date 
 
 ### Data Volume Limits per Schema — Dynamic Ranges
 
-**IMPORTANT**: Volumes are **dynamic and random** on every run of the Airflow DAG. Seeders must draw a value within the specified minimum/maximum range. Ranges are **per DAG run**, calibrated for `nexomart_seeder_dag` running every 10-15 minutes (~100 runs/day) — not per day. Single source of truth is `configs/seeders/config.py` (`SCHEMA_RANGES`/`TABLE_RANGES`); the table below mirrors it and must be kept in sync if those change. See `docs/SEEDER_MICROBATCHING.md` for why this is sized this way and how to rescale it if the schedule interval changes.
+**IMPORTANT**: Volumes are **dynamic and random** on every run of the Airflow DAG. Seeders must draw a value within the specified minimum/maximum range. Ranges are **per DAG run**, calibrated for `nexomart_seeder_dag` running every 10-15 minutes (`schedule="*/10 * * * *"` = 144 runs/day) — not per day. Single source of truth is `configs/seeders/config.py` (`SCHEMA_RANGES`/`TABLE_RANGES`); the table below mirrors it and must be kept in sync if those change. See `docs/SEEDER_MICROBATCHING.md` for why this is sized this way and how to rescale it if the schedule interval changes.
 
 | Schema | Main Tables | Min Range | Max Range | Notes |
 |--------|-------------------|--------------|--------------|-------------|
-| `sales` | Orders, Returns | 1,000 | **50,000** | Per run — no absolute ceiling |
+| `sales` | Orders (`sales.salesorder`) | 20,000 | **100,000** | Per run — no absolute ceiling. Bumped 2026-08-21 for testing (was 1k-50k), max lowered 200k -> 100k 2026-12-12; max-volume run untimed. Each order also writes its event trail to `sales.ordereventlog` in the same run (~4.8 events/order). Returns (`sales.sales_return_order`) have their own range: 50-500 |
 | `purchasing` | Purchase Orders (Header + Detail) | 1,000 | **50,000** | Combined header + detail volume, per run |
 | `warehouse` | Transaction History, Inventory | 1,000 | **50,000** | Stock movements, per run |
 | `humanresources` | Employees, Departments, JobRoles | 50 | **100** | HR is a small, stable dimension — not scaled by cadence |
 | `product` | Products, Models, Categories | 500 | **1,500** | **Absolute limit 100k**. Seeder must check before inserting. Not scaled by cadence. |
-| `person` | Customers, Addresses, Contacts | 1,000 | 50,000 | Based on sales volume (1:N), per run |
+| `person` | Customers, Addresses, Contacts | 10,000 | 50,000 | Schema default only. `person.customer` has its own override: 500-2,000 per run (table already ~140M rows); `person.address`: 1,000-50,000 |
 | `marketing` | Campaigns, Ads, Performance | 10 | 5,000 | Derived from SKUs and campaign periods, per run |
 
 **Chaos Rate is also dynamic**: Randomly drawn between 5% and 8-10% on every run (per-schema/table max varies — see `configs/seeders/config.py`).
