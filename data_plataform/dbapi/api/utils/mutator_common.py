@@ -25,11 +25,11 @@ requires of the insert-side seeders.
 """
 
 import random
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 
 from api.config.seeder_config import get_mutation_ranges
-from sqlalchemy import and_, bindparam, delete, select, text, update
+from sqlalchemy import and_, bindparam, delete, select, text, tuple_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 DEFAULT_BATCH_SIZE = 1_000
@@ -196,6 +196,30 @@ async def bulk_hard_delete(
     return len(pk_rows)
 
 
+async def snapshot_columns(
+    session: AsyncSession,
+    model,
+    pk_rows: list[dict],
+    columns: list[str],
+    batch_size: int = DEFAULT_BATCH_SIZE,
+) -> dict[tuple, dict]:
+    """Current values of `columns` for the given PK rows, keyed by the PK tuple — read just
+    before an UPDATE so a caller can tell what actually changed. One row-value IN per batch,
+    which prunes to the PK index (and to the right partition when the partition key is in the PK)."""
+    table = model.__table__
+    pk_cols = [c.name for c in table.primary_key.columns]
+    pk_exprs = [table.c[c] for c in pk_cols]
+    snapshot: dict[tuple, dict] = {}
+    for i in range(0, len(pk_rows), batch_size):
+        chunk = pk_rows[i : i + batch_size]
+        stmt = select(*pk_exprs, *[table.c[c] for c in columns]).where(
+            tuple_(*pk_exprs).in_([tuple(r[c] for c in pk_cols) for r in chunk])
+        )
+        for row in (await session.execute(stmt)).mappings().all():
+            snapshot[tuple(row[c] for c in pk_cols)] = {c: row[c] for c in columns}
+    return snapshot
+
+
 async def run_mutation(
     session: AsyncSession,
     model,
@@ -207,11 +231,23 @@ async def run_mutation(
     apply_updates: Callable[[list[dict]], list[dict]],
     hard_delete_allowed: bool,
     sample_pct: float = 5.0,
+    prepare_updates: Callable[[AsyncSession, list[dict]], Awaitable[list[dict]]] | None = None,
+    on_update: Callable[[AsyncSession, list[dict]], Awaitable[None]] | None = None,
 ) -> None:
     """Shared UPDATE+DELETE driver — the only per-table logic a mutate_*.py script
     supplies is `apply_updates` (adds the new column values on top of the sampled PK
     dicts) and `hard_delete_allowed` (False forces bulk_soft_delete instead of a real
     DELETE, per the sales/audit rule).
+
+    `prepare_updates` (optional) is awaited with the PK rows picked for UPDATE, before
+    apply_updates(), and returns the rows to actually update (it may drop some, or tag the rest
+    with extra keys that apply_updates() must pop before returning). Used to skip rows a change
+    does not apply to, e.g. orders already in a terminal status.
+
+    `on_update` (optional) is awaited after the UPDATE commits with one dict per updated row:
+    {"pk": {...}, "old": {col: value before}, "new": {col: value after}} for the columns
+    apply_updates() set. Used by tables whose changes must leave a trace elsewhere (e.g. the
+    sales order status log). Skipped, along with the extra read, when not given.
     """
     pk_rows = await sample_active_pks(session, model, limit=count, sample_pct=sample_pct)
     if not pk_rows:
@@ -220,7 +256,29 @@ async def run_mutation(
 
     update_rows, delete_rows = split_for_mutation(pk_rows, delete_ratio)
 
-    updated = await bulk_update(session, model, apply_updates(update_rows), batch_size=batch_size)
+    if prepare_updates:
+        update_rows = await prepare_updates(session, update_rows)
+    new_rows = apply_updates(update_rows)
+
+    changes: list[dict] = []
+    if on_update and new_rows:
+        pk_cols = [c.name for c in model.__table__.primary_key.columns]
+        changed_cols = sorted({k for r in new_rows for k in r} - set(pk_cols))
+        before = await snapshot_columns(session, model, new_rows, changed_cols, batch_size)
+        for row in new_rows:
+            pk_key = tuple(row[c] for c in pk_cols)
+            if pk_key in before:
+                changes.append(
+                    {
+                        "pk": {c: row[c] for c in pk_cols},
+                        "old": before[pk_key],
+                        "new": {c: row[c] for c in changed_cols if c in row},
+                    }
+                )
+
+    updated = await bulk_update(session, model, new_rows, batch_size=batch_size)
+    if on_update and changes:
+        await on_update(session, changes)
 
     deleted = 0
     if delete_rows:

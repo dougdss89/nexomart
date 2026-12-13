@@ -12,13 +12,20 @@ from api.database import AsyncSessionLocal
 from api.models.person.customer import CustomerModel
 from api.models.person.seller import SellerModel
 from api.models.product.product import Product
-from api.models.sales.saleschannel import SalesChannelModel
 
 # Modelos
+from api.models.sales.ordereventlog import SalesOrderEventLogModel
+from api.models.sales.saleschannel import SalesChannelModel
 from api.models.sales.salesorder import SalesOrderModel
 from api.models.sales.specialoffer import SpecialOfferModel
 from api.schemas.sales.sales_order import SalesOrderSchema
-from api.seeder.chaos import apply_sales_order_chaos
+from api.seeder.chaos import (
+    apply_delayed_close_chaos,
+    apply_eventlog_chaos,
+    apply_sales_order_chaos,
+)
+from api.seeder.sales.sales_eventlog import build_trail_events
+from api.services.sales.sales_event_log_service import SalesEventLogService
 from api.utils.cli_common import (
     add_volume_args,
     build_parser,
@@ -28,7 +35,7 @@ from api.utils.cli_common import (
     sample_fk_ids,
 )
 from api.utils.quarantine import get_quarantine
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 
 # Adjust path to import API modules
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "../../../")))
@@ -39,6 +46,21 @@ TABLE_NAME = "sales.salesorder"
 # Widened 2026-09-05 (was 1-30 days back) so order_date spans multiple years instead
 # of only the last month, matching purchaseorderheader/transactionhistory/etc.
 EARLIEST_TRANSACTION_DATE = datetime(2020, 1, 1)
+
+
+# An order older than this is never left in flight: orders always get closed, however long
+# the sample says they have existed (see pick_order_status).
+NORMAL_FULFILLMENT_DAYS = 7
+
+
+def pick_order_status(order_date: datetime, now: datetime) -> str:
+    """Recent orders can still be in flight; older ones are closed (finalized, or canceled)."""
+    if (now - order_date).days > NORMAL_FULFILLMENT_DAYS:
+        return random.choices(["finalized", "canceled"], weights=[95, 5])[0]
+    return random.choices(
+        ["open", "finalized", "partial_shipped", "partial_payment", "canceled"],
+        weights=[40, 35, 10, 10, 5],
+    )[0]
 
 
 def generate_order_items(
@@ -87,13 +109,9 @@ def generate_sales_order_payloads(
             Decimal(str(item["unit_price"])) * item["quantity"] for item in items
         ).quantize(Decimal("0.01"))
 
-        order_date = datetime.now() - timedelta(
-            days=random.randint(1, (datetime.now() - EARLIEST_TRANSACTION_DATE).days)
-        )
-        order_status = random.choices(
-            ["open", "finalized", "partial_shipped", "partial_payment", "canceled"],
-            weights=[40, 35, 10, 10, 5],
-        )[0]
+        now = datetime.now()
+        order_date = now - timedelta(days=random.randint(1, (now - EARLIEST_TRANSACTION_DATE).days))
+        order_status = pick_order_status(order_date, now)
 
         payload = {
             "salesorder_id": 1,  # placeholder for Pydantic validation (gt=0); removed before insert
@@ -135,6 +153,43 @@ def generate_sales_order_payloads(
             batch.append(validated_order)
     q.finish()
     return batch
+
+
+async def reserve_order_ids(session, n: int) -> list[int]:
+    """Takes n ids from the salesorder sequence up front, so the rows carry their final
+    salesorder_id and their event trails can be built before/without reading them back."""
+    result = await session.execute(
+        text(
+            "SELECT nextval(pg_get_serial_sequence('sales.salesorder', 'salesorder_id')) "
+            "FROM generate_series(1, :n)"
+        ),
+        {"n": n},
+    )
+    return [row[0] for row in result.all()]
+
+
+async def seed_order_trails(
+    session, orders: list[dict], chaos_rate: float, apply_chaos: bool
+) -> int:
+    """Writes the event trail of the orders that actually landed (physical_gate can quarantine
+    some rows inside bulk_copy), one trail per order shaped by its order_status/order_date."""
+    ids = [o["salesorder_id"] for o in orders]
+    landed = set(
+        (
+            await session.execute(
+                select(SalesOrderModel.salesorder_id).where(
+                    SalesOrderModel.salesorder_id.between(min(ids), max(ids))
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    events = build_trail_events([o for o in orders if o["salesorder_id"] in landed])
+    if apply_chaos:
+        events = apply_delayed_close_chaos(events, chaos_rate=chaos_rate)
+        events = apply_eventlog_chaos(events, chaos_rate=chaos_rate)
+    return await bulk_copy(session, SalesOrderEventLogModel, SalesEventLogService.to_rows(events))
 
 
 async def seed_sales_orders(
@@ -183,6 +238,7 @@ async def seed_sales_orders(
             f"📣 Seeding {count:,} sales orders (final total: {final_total}) | batch={batch_size:,} | chaos={chaos_rate:.2%}"
         )
 
+        total_events = 0
         total_inserted = 0
         while total_inserted < count:
             current_batch_size = min(batch_size, count - total_inserted)
@@ -200,8 +256,12 @@ async def seed_sales_orders(
                 orders = apply_sales_order_chaos(orders, chaos_rate=chaos_rate)
 
             try:
+                order_ids = await reserve_order_ids(session, len(orders))
+                for row, order_id in zip(orders, order_ids, strict=True):
+                    row["salesorder_id"] = order_id
                 await bulk_copy(session, SalesOrderModel, orders)
                 total_inserted += len(orders)
+                total_events += await seed_order_trails(session, orders, chaos_rate, apply_chaos)
                 print(f"   ⏳ Progress: {total_inserted:,}/{count:,}")
             except Exception as e:
                 await session.rollback()
@@ -210,7 +270,10 @@ async def seed_sales_orders(
                     f"Sales order seeding aborted ({total_inserted:,}/{count:,} inserted): {e}"
                 ) from e
 
-        print(f"✅ {total_inserted:,} sales orders seeded successfully!")
+        print(
+            f"✅ {total_inserted:,} sales orders seeded successfully! "
+            f"({total_events:,} order events written)"
+        )
 
 
 if __name__ == "__main__":

@@ -4,7 +4,7 @@ Ver dbapi/api/seeder/CHAOS_DOCUMENTATION.md secao 3.10 para o catalogo completo.
 """
 
 import random
-from datetime import timedelta
+from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -100,6 +100,52 @@ def apply_eventlog_chaos(events: list[Any], chaos_rate: float = 0.05) -> list[An
                     gps.lat, gps.long = 0.0, 0.0  # Null Island
                 else:
                     gps.lat, gps.long = 999.9, 999.9  # fisicamente impossivel
+
+    return events
+
+
+OPERATIONAL_DELAY_CAUSES = [
+    "falta de estoque no armazem",
+    "extravio na transportadora",
+    "greve de transportadores",
+    "falha no WMS",
+    "endereco de entrega inacessivel",
+    "retencao fiscal na fronteira estadual",
+]
+
+
+def apply_delayed_close_chaos(events: list[Any], chaos_rate: float = 0.05) -> list[Any]:
+    """Orders that took far longer than normal to close (operational problem), but still did.
+
+    Picks finalized trails (the ones that end in `delivered`), chooses the stage where the order
+    got stuck and pushes that stage and every later one 7-60 days forward, naming the cause in
+    the stuck event's reason. Capped at now - 1s like the trail builder, so a recent order's
+    delay collapses onto "now". Expects each order's events contiguous and in flow order, as
+    build_trail_events() produces them (run it before apply_eventlog_chaos).
+    """
+    by_order: dict[int, list[int]] = {}
+    for i, event in enumerate(events):
+        by_order.setdefault(event.order_id, []).append(i)
+
+    closed = [
+        idxs
+        for idxs in by_order.values()
+        if len(idxs) >= 3 and events[idxs[-1]].event_type == "delivered"
+    ]
+    if not closed:
+        return events
+
+    latest = datetime.now() - timedelta(seconds=1)
+    num_chaos = max(1, int(len(closed) * chaos_rate))
+    for idxs in random.sample(closed, min(num_chaos, len(closed))):
+        stuck_at = random.randint(1, len(idxs) - 1)
+        delay = timedelta(days=random.randint(7, 60))
+        for i in idxs[stuck_at:]:
+            events[i].event_date = min(events[i].event_date + delay, latest)
+        stuck = events[idxs[stuck_at]].event_data
+        stuck.reason = (
+            f"{stuck.reason} - atraso operacional: {random.choice(OPERATIONAL_DELAY_CAUSES)}"[:200]
+        )
 
     return events
 
