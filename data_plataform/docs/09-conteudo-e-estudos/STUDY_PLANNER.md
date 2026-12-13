@@ -43,7 +43,7 @@ Goal: understand why the dimensional model exists and what facts and dimensions 
 ### WEEK 2 — July 14 to 20
 **Kimball — Chapter 2: Retail Sales (~35p)**
 Goal: apply the concepts to a retail case — directly analogous to NexoMart.
-
+W
 | Day | Session | What to do | Time |
 |-----|--------|-------------|-------|
 | Mon 14/07 | Weekday | Finish the first half of Ch 2 (if not done Saturday). Focus: how Kimball defines grain in retail | 20 min |
