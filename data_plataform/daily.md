@@ -7,7 +7,7 @@ Sources: `git log`, `docs/INCIDENTS.md`, and
 the working notes kept across sessions. Dates before 2026-01 come from commit
 dates and messages only, so they carry less detail.
 
-Last updated: 2026-12-12. Branch: `devbranch`.
+Last updated: 2026-12-13. Branch: `devbranch`.
 
 Legend: **Done** = shipped or verified live. **Mistake** = something that went
 wrong. **Lesson** = what to do differently. **Open** = not finished.
@@ -780,6 +780,42 @@ by the user from code shown in the chat.
     whether it appends the same rows on every run (the silver deduplicates with `KeepLatest`);
   - PR #55 to main is open and unmerged.
 
+### 2026-12-12 to 2026-12-13: sales order event trail and the single seeder-mutator-ingestion chain
+
+- **Question that started it:** `sales_eventlog` ran with `--orders 10` because the DAG never passed the
+  flag, so the table held a handful of rows against millions of orders. Its purpose is to track how an
+  order's status evolves without growing `salesorder`.
+- **Decision:** one row per event (a JSONB array per order was rejected: every status change would
+  rewrite the whole value and re-land the order in the parquet). Events follow the orders, no separate
+  cap. Orders per run went from 20k-200k to **20k-100k** (about 95k-480k events per run).
+- **Trail at creation:** `sales_order.py` reserves the ids from the sequence, bulk-copies the orders and
+  then writes each trail from the final `order_status` and `order_date` (`build_trail_events`). New enum
+  values `order_canceled` and `payment_refused`.
+- **Every order ends closed:** older than 7 days is `finalized` 95% / `canceled` 5%; only recent orders
+  can be in flight. New chaos *delayed close* (7-60 day stall at one stage, "atraso operacional" in the
+  reason; `docs/CHAOS_DOCUMENTATION.md` 3.10.10).
+- **Mutator:** `sales_order_mutate.py` is forward-only and logs the missing stages through
+  `transition_events` (new `prepare_updates` and `on_update` hooks in `run_mutation`).
+- **Single chain:** the 16 mutators moved into `nexomart_seeder_dag` as a `mutation` TaskGroup behind a
+  `ShortCircuitOperator` gate (manual run or first tick of the hour), joined with `ALL_DONE` so
+  ingestion still runs when the gate skips. `nexomart_mutator_dag` stays **paused** (docstring marks it
+  superseded). I had first advised unpausing it; that was before this decision and was wrong afterwards.
+- **Checked live:** 500 orders gave 2,428 events (finalized all end in `delivered`, canceled in
+  `order_canceled`, 47 delayed trails); mutator over 600 sampled orders updated 356 and wrote 1,255
+  events, forward transitions only.
+- **Timing at maximum volumes (fixed maxima, quiet system):** `sales_order` 100k orders 73 s
+  (485,037 events); sales ingestion 589,842 rows 10 s; seeding 178 s plus 80 s; 16 mutators 12 s;
+  ingestion DAG 27 s. Manual run of the whole DAG 3 min 39 s. The 17:20 scheduled tick skipped the
+  mutators and ingestion still succeeded. Worst tick estimated at about 5 minutes against a 10-minute
+  schedule.
+- **Open:**
+  - orders created before this change have no trail and about half of the old orders are still open or
+    partial (backfill deferred by the user; the old `sales_eventlog.py` is meant to become it);
+  - the timing used fixed maxima, not random draws over several ticks;
+  - the test data stays in the database (about 100k orders, 485k events, 50k purchase headers);
+  - there is no sales medallion yet, so the events are not read downstream (a gold would use
+    `collect_list(struct)` per order).
+
 ---
 
 ## 4. Mistakes that repeated
@@ -797,6 +833,7 @@ by the user from code shown in the chat.
 | Column types decided by each batch's data | 2026-08-28 (JSONB), 2026-12-12 (DOUBLE and VOID ids) | Pin the Parquet types from the source database when writing, not from the values of a chunk |
 | Bulk auto-fix without an explicit file list | 2026-12-12 | Build the list first, check it is not empty, never run `--fix` on a default path |
 | Branches split while the running stack reads the working tree | 2026-12-12 | After a split, check the checked-out branch has every fix the stack needs |
+| Advice given before a design change, repeated after it | 2026-12-13 | Re-check earlier advice against the current design before repeating it (the mutator DAG stays paused) |
 
 ---
 
