@@ -102,3 +102,52 @@ def test_every_action_is_a_known_enum_value():
 def test_no_headers_or_no_employees_gives_nothing():
     assert get_purchase_order_audit([], REQUESTERS, MANAGERS, apply_chaos=False) == []
     assert get_purchase_order_audit([("PO-1", "pending")], [], None, apply_chaos=False) == []
+
+
+def test_transition_actions_add_only_the_missing_stages():
+    from api.samples.purchase_audit import transition_actions
+
+    def t(old, new):
+        return [a.value for a in transition_actions(old, new)]
+
+    assert t("pending", "Approved") == ["submitted", "approved"]
+    assert t("waiting_approval", "Cancelled") == ["canceled"]
+    assert t("approved", "Completed") == ["closed"]
+    assert t("rejected", "Approved") == ["approved"]
+    assert t("completed", "Approved") == ["modified"]  # a reversal adds no stage
+    assert t("approved", "Shipped") == ["modified"]
+    assert t("canceled", "Cancelled") == []  # spelling only
+    assert t("approved", "approved") == []
+    assert t(None, "Completed") == ["submitted", "approved", "closed"]
+
+
+def test_transition_rows_are_ordered_and_use_the_right_actor():
+    from api.samples.purchase_audit import transition_rows
+
+    rows = transition_rows("PO-9", 7, 90, "pending", "Completed", NOW)
+
+    assert [r["action"].value for r in rows] == ["submitted", "approved", "closed"]
+    assert [r["employee_id"] for r in rows] == [7, 90, 90]  # requester submits, manager decides
+    stamps = [r["created_at"] for r in rows]
+    assert stamps == sorted(set(stamps)) and stamps[-1] == NOW
+    assert all("(status pending -> Completed)" in r["obs"] for r in rows)
+    assert transition_rows("PO-9", 7, 90, "canceled", "Cancelled", NOW) == []
+
+
+def test_forward_transitions_only_move_forward():
+    from api.samples.purchase_audit import (
+        FORWARD_STATUS_TRANSITIONS,
+        TRAIL_BY_STATUS,
+        transition_actions,
+    )
+
+    terminal = {"rejected", "canceled", "cancelled", "completed"}
+    assert terminal.isdisjoint(FORWARD_STATUS_TRANSITIONS)  # closed orders are never touched
+
+    for old, (targets, weights) in FORWARD_STATUS_TRANSITIONS.items():
+        assert len(targets) == len(weights) and all(w > 0 for w in weights)
+        for new in targets:
+            assert new in TRAIL_BY_STATUS and new != old
+            actions = transition_actions(old, new)
+            # a real step forward: it adds stages and is never a reversal ("modified")
+            assert actions and "modified" not in {a.value for a in actions}
