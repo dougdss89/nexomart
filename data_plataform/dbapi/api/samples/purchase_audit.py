@@ -98,3 +98,16 @@ def transition_rows(
             }
         )
     return rows
+
+
+# Statuses a purchase order can move to once it exists, by current status (canonical spelling), with
+# weights. Orders only move forward until they close: pending -> waiting_approval -> approved ->
+# completed, with rejected and canceled as the other exits. rejected, canceled and completed are
+# terminal and never touched; "shipped" is an approved order on its way.
+# {current status: (targets, weights)}
+FORWARD_STATUS_TRANSITIONS: dict[str, tuple[list[str], list[int]]] = {
+    "pending": (["waiting_approval", "approved", "canceled"], [60, 30, 10]),
+    "waiting_approval": (["approved", "rejected", "canceled"], [65, 25, 10]),
+    "approved": (["completed", "canceled"], [90, 10]),
+    "shipped": (["completed", "canceled"], [90, 10]),
+}
