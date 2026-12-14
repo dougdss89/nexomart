@@ -870,8 +870,43 @@ by the user from code shown in the chat.
 - **Not verified / open:**
   - the 2.1M old audit rows (521k headers) with the old trails;
   - the landing probably still holds the ~157M duplicated audit rows ingested before the fix (not checked);
-  - the purchase header mutator changes the status without writing the transition to the audit table;
+  - ~~the purchase header mutator changes the status without writing the transition to the audit table~~
+    (done, see the next entry);
   - no sales or purchasing medallion reads these tables yet.
+
+### 2026-12-13 (later): the purchase header mutator logs its status changes and moves forward only
+
+- **Why:** the audit trail now follows the header status, but the header mutator rewrote `status` and
+  left the trail untouched, so a header moved to Completed kept a trail that stopped at `created`.
+  It also picked its target at random (Approved, Shipped, Completed or Cancelled) whatever the current
+  status, so closed orders were reopened.
+- **Audit logging (PR #66):** an `on_update` hook, the same mechanism as the sales order mutator, writes
+  the actions the new status adds to the old trail (`transition_actions` in `api/samples/purchase_audit.py`):
+  pending -> approved adds submitted and approved, approved -> completed adds closed, anything ->
+  canceled adds canceled. A change that adds no stage (completed -> approved) is `modified`; a
+  spelling-only change (canceled -> Cancelled) is not logged. The requester is the header's own
+  employee, the approver a manager, `created_at` is the run time, 1 ms apart.
+- **Forward only (same PR):** `prepare_updates` drops the sampled orders that are already rejected,
+  canceled or completed, and the rest move along `FORWARD_STATUS_TRANSITIONS` (pending ->
+  waiting_approval, approved or canceled; waiting_approval -> approved, rejected or canceled; approved or
+  shipped -> completed or canceled). Targets are the canonical lowercase statuses, so the mutator no
+  longer writes `Shipped` (not in the `Status` enum) or capitalised variants; rows that already have
+  them are still moved forward. Completed orders also get `ship_date` and `orderfinished_date`.
+- **Checked:** 10 tests in `tests/purchasing`; live in the Airflow worker, first with 300 headers (255
+  updated, 315 actions, 33 of them `modified` from the random reversals) and then with 600 after the
+  forward-only change (269 updated, 289 actions: closed 121, approved 72, submitted 55, canceled 26,
+  rejected 15, no `modified`, only forward steps).
+- **Main:** PR #67 cherry-picks the two mutator commits (no conflicts); on a tree built from main the 10
+  tests pass, ruff is clean and the mutator module imports. Main now has the purchase audit fix and
+  backfill (#64) and the mutator (#67); it still lacks the sales backfill script and the pandas
+  warning fix, on purpose.
+- **Mistake:** PR #67 was merged before my import check on the main-based tree had passed (wrong
+  `PYTHONPATH`, the `configs` package is at the repo root). Run again with the right path it passed.
+- **Not verified / open:**
+  - the first hourly run of the `mutation` TaskGroup with the new mutator, inside `nexomart_seeder_dag`;
+  - existing headers keep their old statuses, including `Shipped` and the capitalised variants, until a
+    mutation run moves them;
+  - the 521k headers with the old trails (see the entry above).
 
 ---
 
