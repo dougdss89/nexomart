@@ -816,6 +816,63 @@ by the user from code shown in the chat.
   - there is no sales medallion yet, so the events are not read downstream (a gold would use
     `collect_list(struct)` per order).
 
+### 2026-12-13: backfill of the order event trail and of the purchase audit trail
+
+- **Sales event trail backfill (`sales_eventlog_backfill.py`, PR #61):** gives each order that has no
+  event the trail implied by its current status (finalized 5 events to `delivered`, partial_shipped 4,
+  canceled 0-2 early stages plus `order_canceled`, partial_payment 1 `payment_refused`, open none).
+  The events are built inside Postgres with `INSERT ... SELECT`, by `salesorder_id` range, one
+  transaction per range, resumable (orders that already have events are skipped); `salesorder` is not
+  touched. Dry run: 191.3M events for 48.5M orders. Run: **191,344,617 events in 434 batches, 4 h 55**;
+  checked on a pilot of 342,842 events and on a late sample (trail and closing event match the status,
+  no event after `created_at` or before `order_date`, no duplicates); a second dry run found **0**
+  eligible orders left (55,055,937 orders have events).
+- **Why it was slow, measured:** the same 455k-event batch on the real table gave about 3,900 events/s
+  with all indexes, 27,700/s without the GIN on `event_data`, 47,300/s also without the `user_id`
+  expression index and 99,900/s also without the unique `row_guid` (each variant a `DROP INDEX` inside
+  a rolled-back transaction, so nothing changed). An empty copy of the table with all its indexes gave
+  55,000/s: it said nothing, because the cost is the size of the GIN (3.9 GB at 28M rows, 31 GB at 223M).
+  The GIN and the `user_id` index were dropped for the run and rebuilt with `CREATE INDEX CONCURRENTLY`:
+  4 min and **2 h 31** (the estimate from a 2.27M-row sample, 1 to 1.5 h, was short: the disk was shared
+  with the purchase backfill and the seeder). Disk went from 386 GB free to about 305 GB.
+- **Ingestion had landed it all along:** it runs in the seeder chain, so `landing_runs` shows 151 runs
+  with 222,256,289 `ordereventlog` rows (the table has 222.9M) and 43.3M `purchaseorderaudit` rows at
+  23:58 UTC. I first said the events were not landed yet; that was wrong, I had not checked.
+- **Purchase audit, the same question for purchases:** on a 9.8k header sample 90% had no audit row and
+  the audited ones carried 66-108 copies of their trail (146-264 rows) spread from 2020 to 2026-07. Cause:
+  the seeder drew `purchaseorderaudit.created_at` from a random past date while its pending-header query
+  uses `max(created_at)` as a watermark, so the watermark stayed days behind, the same oldest headers
+  were re-audited on every run and newer ones never were. The actions did not follow the status either
+  (pending orders with `closed`, no action for canceled). Fix (PR #60): the trail follows the header
+  status (`TRAIL_BY_STATUS`), `created_at` is the run time with the actions 1 ms apart, `AuditAction`
+  gains `SUBMITTED` and `CANCELED`; 7 tests.
+- **Cleanup:** the default partition `purchaseorderaudit_other` (157M rows, 36 GB, almost all duplicates)
+  was truncated; no backup, the rows were generated and incoherent. The monthly partitions kept about
+  2M old rows.
+- **Purchase backfill (`purchase_purchaseorderaudit_backfill.py`, PR #63):** dry run 19.85M headers and
+  ~50.1M rows; pilot of 100k headers checked (trail per status, no repeated action, approvers all
+  managers, nothing in the default partition); full run **49,888,735 rows in 41 batches, 2 h 27**; a
+  second pass found 0 headers left. Sample of 40,680 headers: 0 without a trail and 97.59% with exactly
+  the expected trail. The other 2.41% are the 521,042 headers that already had a trail from the old
+  seeder; the backfill skips any header with an audit row, so they keep it until the 45-day retention
+  drops it. The rows are stamped with the run time, so they land in the monthly partition and age out
+  with it, about 45 days later.
+- **Small fix (PR #62):** a chunk whose `updated_at` is all NULL arrives as object dtype and the
+  `fillna` for the watermark stamp printed pandas' downcasting FutureWarning once per 100k rows. Both
+  columns go through `to_datetime` first. Same value, no warning (pandas 2.3.3 of the Airflow worker).
+- **Branches:** PRs #60 to #63 merged into `devbranch`. Main got #64 with only the purchase audit fix and
+  its backfill; the sales backfill script and the pandas fix stay on devbranch. Merged branches deleted.
+  `docs/reorganize-by-sector` (docs only, not merged) was left as it was.
+- **Mistake:** the first benchmark ran on an empty copy of the table and suggested the indexes were not
+  the problem; the real table said otherwise.
+- **Mistake:** I created a branch for a commit while the checkout was on the user's docs branch, moved it
+  without noticing and had to switch back. Airflow reads the working tree, so the branch matters.
+- **Not verified / open:**
+  - the 2.1M old audit rows (521k headers) with the old trails;
+  - the landing probably still holds the ~157M duplicated audit rows ingested before the fix (not checked);
+  - the purchase header mutator changes the status without writing the transition to the audit table;
+  - no sales or purchasing medallion reads these tables yet.
+
 ---
 
 ## 4. Mistakes that repeated
@@ -834,6 +891,9 @@ by the user from code shown in the chat.
 | Bulk auto-fix without an explicit file list | 2026-12-12 | Build the list first, check it is not empty, never run `--fix` on a default path |
 | Branches split while the running stack reads the working tree | 2026-12-12 | After a split, check the checked-out branch has every fix the stack needs |
 | Advice given before a design change, repeated after it | 2026-12-13 | Re-check earlier advice against the current design before repeating it (the mutator DAG stays paused) |
+| Benchmark on an empty copy of the table | 2026-12-13 | The cost of an index grows with its size: measure on the real table (a rolled-back `DROP INDEX` is enough) or on a copy of the same size |
+| Saying what ran without checking the control table | 2026-12-13 | Query `ingestion_control.landing_runs` or the DAG runs before stating what was or was not landed |
+| Switching the user's branch to make a commit | 2026-12-13 | Check `git branch --show-current` and the working tree first; use a worktree or switch back |
 
 ---
 
