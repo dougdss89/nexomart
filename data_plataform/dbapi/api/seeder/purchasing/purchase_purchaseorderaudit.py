@@ -11,7 +11,8 @@ from api.models.humanresources.employee import HumanResourcesEmployeeModel
 from api.models.humanresources.jobrole import HumanResourcesJobRoleModel
 from api.models.purchasing.purchaseorderaudit import PurchaseOrderAuditModel
 from api.models.purchasing.purchaseorderheader import PurchaseOrderHeaderModel
-from api.schemas.purchasing.purchasing_orderaudit import AuditAction, PurchaseOrderAudit
+from api.samples.purchase_audit import APPROVER_ACTIONS, OBS_BY_ACTION, trail_for_status
+from api.schemas.purchasing.purchasing_orderaudit import PurchaseOrderAudit
 from api.seeder.chaos import apply_purchase_audit_chaos
 from api.utils.cli_common import add_chaos_args, build_parser, bulk_copy, resolve_chaos_args
 from api.utils.quarantine import get_quarantine
@@ -22,51 +23,40 @@ sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "../../.
 
 MANAGEMENT_KEYWORDS = ["gerente", "manager", "diretor", "director", "chief"]
 
-# Widened 2026-09-05 (was 5-300 days back) so event_date spans multiple years.
-EARLIEST_TRANSACTION_DATE = datetime(2020, 1, 1)
-
 
 def get_purchase_order_audit(
-    valid_header_ids: list[str],
+    headers: list[tuple[str, str | None]],
     valid_employee_ids: list[int],
     manager_employee_ids: list[int] | None = None,
     chaos_rate: float = 0.05,
     apply_chaos: bool = True,
+    now: datetime | None = None,
 ) -> list[dict]:
     """
-    Generates the audit trail for each order following a realistic sequence
-    (CREATED -> APPROVED/REJECTED -> CLOSED), preferring managers for approvals.
+    Builds the audit trail of each header from its own status (see TRAIL_BY_STATUS), so a
+    canceled order ends in `canceled` and a pending one has no decision yet.
+
+    `headers`: (purchaseorderheader_id, status) pairs. created_at is the run time, like every row
+    of a table partitioned by created_at (never backdated: a historical value needs a matching
+    partition, and the retention would drop it). The actions of one trail are 1 ms apart, in
+    order, the last at `now`, so the next run's watermark (max created_at) is exactly this run.
     """
     batch = []
     q = get_quarantine("purchasing.purchaseorderaudit")
 
-    if not valid_header_ids or not valid_employee_ids:
+    if not headers or not valid_employee_ids:
         return batch
 
     approver_pool = manager_employee_ids or valid_employee_ids
+    now = now or datetime.now()
 
-    for header_id in valid_header_ids:
+    for header_id, status in headers:
         requester_id = random.choice(valid_employee_ids)
-        event_date = datetime.now() - timedelta(
-            days=random.randint(5, (datetime.now() - EARLIEST_TRANSACTION_DATE).days)
-        )
-
-        sequence = [(AuditAction.CREATED, requester_id, "Pedido criado")]
-
-        decision = random.choice([AuditAction.APPROVED, AuditAction.REJECTED])
         approver_id = random.choice(approver_pool)
-        sequence.append(
-            (
-                decision,
-                approver_id,
-                "Pedido aprovado" if decision == AuditAction.APPROVED else "Pedido rejeitado",
-            )
-        )
+        trail = trail_for_status(status)
 
-        if decision == AuditAction.APPROVED and random.random() < 0.6:
-            sequence.append((AuditAction.CLOSED, approver_id, "Pedido concluído"))
-
-        for action, emp_id, obs in sequence:
+        for position, action in enumerate(trail):
+            created_at = now - timedelta(milliseconds=len(trail) - 1 - position)
             payload = {
                 # audit_id is a placeholder only, for Pydantic validation (gt=0) — popped
                 # below before insert. It's autoincrement in the database; setting a real
@@ -75,10 +65,10 @@ def get_purchase_order_audit(
                 "audit_id": 1,
                 "purchaseorderheader_id": header_id,
                 "action": action,
-                "employee_id": emp_id,
-                "obs": obs,
-                "created_at": event_date,
-                "updated_at": event_date,
+                "employee_id": approver_id if action in APPROVER_ACTIONS else requester_id,
+                "obs": OBS_BY_ACTION[action],
+                "created_at": created_at,
+                "updated_at": created_at,
                 "is_active": True,
                 "row_guid": uuid.uuid4(),
             }
@@ -86,7 +76,6 @@ def get_purchase_order_audit(
                 validated_audit = PurchaseOrderAudit(**payload).model_dump()
                 validated_audit.pop("audit_id", None)
                 batch.append(validated_audit)
-            event_date += timedelta(hours=random.randint(5, 48))
 
     if apply_chaos:
         batch = apply_purchase_audit_chaos(
@@ -113,6 +102,13 @@ async def seed_purchase_order_audit(chaos_rate: float = 0.05, apply_chaos: bool 
     fully commits its audit batch or rolls back entirely on error (true here), and as long as
     audit-seeding always runs strictly after header-seeding within the same DAG execution
     (true per the DAG's facts→derived TaskGroup ordering).
+
+    2026-12-13: that design only works if audit.created_at is the batch time. The seeder was
+    drawing it from a random past date (2020 onwards), so max(created_at) stayed days behind the
+    newest headers: every run re-audited the same oldest pending headers (66-108 copies of a
+    trail per header measured) while newer ones never got one (~90% of a header sample had no
+    audit row), and the rows piled up in the default partition. created_at is now the run time and
+    the trail follows the header's status (see TRAIL_BY_STATUS).
     """
     fan_out_limit = get_ranges(
         schema="purchasing", table="purchasing.purchaseorderheader"
@@ -124,13 +120,13 @@ async def seed_purchase_order_audit(chaos_rate: float = 0.05, apply_chaos: bool 
         # audited header just duplicates events without violating any constraint (audit_id is now
         # autoincrement), but grows without bound on every DAG run for no reason.
         pending_stmt = (
-            select(PurchaseOrderHeaderModel.purchaseorderheader_id)
+            select(PurchaseOrderHeaderModel.purchaseorderheader_id, PurchaseOrderHeaderModel.status)
             .order_by(PurchaseOrderHeaderModel.created_at)
             .limit(fan_out_limit)
         )
         if watermark is not None:
             pending_stmt = pending_stmt.where(PurchaseOrderHeaderModel.created_at > watermark)
-        header_ids = (await session.execute(pending_stmt)).scalars().all()
+        headers = [(row[0], row[1]) for row in (await session.execute(pending_stmt)).all()]
         employee_ids = (
             (await session.execute(select(HumanResourcesEmployeeModel.employee_id))).scalars().all()
         )
@@ -152,13 +148,13 @@ async def seed_purchase_order_audit(chaos_rate: float = 0.05, apply_chaos: bool 
         )
         manager_ids = list(manager_rows.scalars().all())
 
-        if not header_ids or not employee_ids:
+        if not headers or not employee_ids:
             print("⚠️ No header pending audit (or employees empty)! Run the base seeders first.")
             return
 
-        print(f"📣 Seeding audit trail for {len(header_ids)} orders | chaos={chaos_rate:.2%}")
+        print(f"📣 Seeding audit trail for {len(headers)} orders | chaos={chaos_rate:.2%}")
         audits = get_purchase_order_audit(
-            list(header_ids),
+            headers,
             list(employee_ids),
             manager_ids or None,
             chaos_rate=chaos_rate,
