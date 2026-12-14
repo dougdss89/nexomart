@@ -132,3 +132,22 @@ def test_transition_rows_are_ordered_and_use_the_right_actor():
     assert stamps == sorted(set(stamps)) and stamps[-1] == NOW
     assert all("(status pending -> Completed)" in r["obs"] for r in rows)
     assert transition_rows("PO-9", 7, 90, "canceled", "Cancelled", NOW) == []
+
+
+def test_forward_transitions_only_move_forward():
+    from api.samples.purchase_audit import (
+        FORWARD_STATUS_TRANSITIONS,
+        TRAIL_BY_STATUS,
+        transition_actions,
+    )
+
+    terminal = {"rejected", "canceled", "cancelled", "completed"}
+    assert terminal.isdisjoint(FORWARD_STATUS_TRANSITIONS)  # closed orders are never touched
+
+    for old, (targets, weights) in FORWARD_STATUS_TRANSITIONS.items():
+        assert len(targets) == len(weights) and all(w > 0 for w in weights)
+        for new in targets:
+            assert new in TRAIL_BY_STATUS and new != old
+            actions = transition_actions(old, new)
+            # a real step forward: it adds stages and is never a reversal ("modified")
+            assert actions and "modified" not in {a.value for a in actions}

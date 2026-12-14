@@ -8,7 +8,11 @@ from api.models.humanresources.jobrole import HumanResourcesJobRoleModel
 from api.models.purchasing.purchaseorderaudit import PurchaseOrderAuditModel
 from api.models.purchasing.purchaseorderheader import PurchaseOrderHeaderModel
 from api.models.purchasing.vendor import PurchaseVendorModel  # noqa: F401
-from api.samples.purchase_audit import transition_rows
+from api.samples.purchase_audit import (
+    FORWARD_STATUS_TRANSITIONS,
+    canonical_status,
+    transition_rows,
+)
 from api.schemas.purchasing.purchasing_orderaudit import PurchaseOrderAudit
 from api.utils.cli_common import build_parser, bulk_copy
 from api.utils.mutator_common import (
@@ -36,19 +40,30 @@ HARD_DELETE_ALLOWED = False  # purchaseorderdetail AND purchaseorderaudit both f
 # (is_active=false) matches the treatment purchaseorderaudit — the sibling this comment used
 # to say wasn't like — already gets, for exactly this reason.
 
-STATUS_TRANSITIONS = ["Approved", "Shipped", "Completed", "Cancelled"]
-
 MANAGEMENT_KEYWORDS = ["gerente", "manager", "diretor", "director", "chief"]
 PK_COLUMNS = [c.name for c in PurchaseOrderHeaderModel.__table__.primary_key.columns]
 
 
-def apply_updates(rows: list[dict]) -> list[dict]:
+async def only_in_flight_orders(session, rows: list[dict]) -> list[dict]:
+    """Drops the sampled orders that are already terminal; tags the rest with `_old_status`."""
+    current = await snapshot_columns(session, PurchaseOrderHeaderModel, rows, ["status"])
+    kept = []
     for row in rows:
-        status = random.choice(STATUS_TRANSITIONS)
+        status = canonical_status(current.get(tuple(row[c] for c in PK_COLUMNS), {}).get("status"))
+        if status in FORWARD_STATUS_TRANSITIONS:
+            kept.append({**row, "_old_status": status})
+    return kept
+
+
+def apply_updates(rows: list[dict]) -> list[dict]:
+    """Orders only move forward until they close (see FORWARD_STATUS_TRANSITIONS); completed ones
+    also get their ship and finish dates."""
+    for row in rows:
+        targets, weights = FORWARD_STATUS_TRANSITIONS[row.pop("_old_status")]
+        status = random.choices(targets, weights=weights)[0]
         row["status"] = status
-        if status in ("Shipped", "Completed"):
+        if status == "completed":
             row["ship_date"] = datetime.now(UTC) - timedelta(days=random.randint(0, 10))
-        if status == "Completed":
             row["orderfinished_date"] = datetime.now(UTC)
     return rows
 
@@ -124,6 +139,7 @@ async def mutate(count: int, delete_ratio: float, batch_size: int):
             batch_size=batch_size,
             apply_updates=apply_updates,
             hard_delete_allowed=HARD_DELETE_ALLOWED,
+            prepare_updates=only_in_flight_orders,
             on_update=log_status_changes,
         )
 
