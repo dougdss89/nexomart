@@ -3,15 +3,24 @@ import random
 from datetime import UTC, datetime, timedelta
 
 from api.database import AsyncSessionLocal
-from api.models.humanresources.employee import HumanResourcesEmployeeModel  # noqa: F401
+from api.models.humanresources.employee import HumanResourcesEmployeeModel
+from api.models.humanresources.jobrole import HumanResourcesJobRoleModel
+from api.models.purchasing.purchaseorderaudit import PurchaseOrderAuditModel
 from api.models.purchasing.purchaseorderheader import PurchaseOrderHeaderModel
 from api.models.purchasing.vendor import PurchaseVendorModel  # noqa: F401
-from api.utils.cli_common import build_parser
-from api.utils.mutator_common import add_mutation_args, resolve_mutation_args, run_mutation
+from api.samples.purchase_audit import transition_rows
+from api.schemas.purchasing.purchasing_orderaudit import PurchaseOrderAudit
+from api.utils.cli_common import build_parser, bulk_copy
+from api.utils.mutator_common import (
+    add_mutation_args,
+    resolve_mutation_args,
+    run_mutation,
+    snapshot_columns,
+)
+from sqlalchemy import or_, select
 
-# HumanResourcesEmployeeModel/PurchaseVendorModel: unused directly, but purchaseorderheader has
-# FKs to both — see humanresources_employee_mutate.py's comment for the full explanation (same
-# root cause).
+# PurchaseVendorModel: unused directly, but purchaseorderheader has an FK to it — see
+# humanresources_employee_mutate.py's comment for the full explanation (same root cause).
 
 SCHEMA_NAME = "purchasing"
 TABLE_NAME = "purchasing.purchaseorderheader"
@@ -29,6 +38,9 @@ HARD_DELETE_ALLOWED = False  # purchaseorderdetail AND purchaseorderaudit both f
 
 STATUS_TRANSITIONS = ["Approved", "Shipped", "Completed", "Cancelled"]
 
+MANAGEMENT_KEYWORDS = ["gerente", "manager", "diretor", "director", "chief"]
+PK_COLUMNS = [c.name for c in PurchaseOrderHeaderModel.__table__.primary_key.columns]
+
 
 def apply_updates(rows: list[dict]) -> list[dict]:
     for row in rows:
@@ -39,6 +51,66 @@ def apply_updates(rows: list[dict]) -> list[dict]:
         if status == "Completed":
             row["orderfinished_date"] = datetime.now(UTC)
     return rows
+
+
+async def log_status_changes(session, changes: list[dict]) -> None:
+    """The audit actions each status change adds to purchaseorderaudit (only the stages the order
+    did not have yet), so the trail keeps the history instead of only the header being overwritten.
+    The requester is the header's own employee, the approver a manager."""
+    changes = [c for c in changes if "status" in c["new"]]
+    if not changes:
+        return
+
+    requesters = await snapshot_columns(
+        session, PurchaseOrderHeaderModel, [c["pk"] for c in changes], ["employee_id"]
+    )
+    manager_ids = list(
+        (
+            await session.execute(
+                select(HumanResourcesEmployeeModel.employee_id)
+                .join(
+                    HumanResourcesJobRoleModel,
+                    HumanResourcesEmployeeModel.jobrole_id == HumanResourcesJobRoleModel.jobrole_id,
+                )
+                .where(
+                    or_(
+                        *[
+                            HumanResourcesJobRoleModel.job_title.ilike(f"%{kw}%")
+                            for kw in MANAGEMENT_KEYWORDS
+                        ]
+                    )
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    if not manager_ids:
+        print(f"⚠️ {TABLE_NAME}: no manager found, status changes not logged")
+        return
+
+    now = datetime.now()
+    audits = []
+    for change in changes:
+        pk = change["pk"]
+        requester = requesters.get(tuple(pk[c] for c in PK_COLUMNS), {}).get("employee_id")
+        approver = random.choice(manager_ids)
+        for payload in transition_rows(
+            pk["purchaseorderheader_id"],
+            requester or approver,
+            approver,
+            change["old"].get("status"),
+            change["new"].get("status"),
+            now,
+        ):
+            audit = PurchaseOrderAudit(audit_id=1, **payload).model_dump()
+            audit.pop("audit_id")  # placeholder for the schema's gt=0; the database assigns it
+            audits.append(audit)
+
+    written = await bulk_copy(session, PurchaseOrderAuditModel, audits)
+    print(
+        f"📜 {TABLE_NAME}: {written:,} status-change actions logged to purchasing.purchaseorderaudit"
+    )
 
 
 async def mutate(count: int, delete_ratio: float, batch_size: int):
@@ -52,6 +124,7 @@ async def mutate(count: int, delete_ratio: float, batch_size: int):
             batch_size=batch_size,
             apply_updates=apply_updates,
             hard_delete_allowed=HARD_DELETE_ALLOWED,
+            on_update=log_status_changes,
         )
 
 
