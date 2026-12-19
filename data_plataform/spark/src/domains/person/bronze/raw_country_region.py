@@ -20,7 +20,14 @@ def ingestion_countryregion_raw(spark: SparkSession) -> dict:
     """
 
     reader = IncrementalReader(LoggingReader(ParquetLandingReader()))
-    writer = LoggingWriter(DeltaTableWriter())
+    writer = LoggingWriter(
+        DeltaTableWriter(
+            spark_conf={
+                "spark.databricks.delta.optimizeWrite.enabled": "true",
+                "spark.databricks.delta.autoCompact.enabled": "true",
+            }
+        )
+    )
     metadata = CompositeTransformer(
         [AuditTransformer(layer="bronze"), MetadataTransformer(dataset="person_countryregion")]
     )
