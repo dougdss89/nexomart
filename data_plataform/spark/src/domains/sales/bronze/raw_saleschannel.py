@@ -22,7 +22,14 @@ def ingestion_saleschannel_raw(spark: SparkSession) -> dict:
         ]
     ))
     
-    writer = LoggingWriter(DeltaTableWriter(options= {"optimizeWriter": "true"}))
+    writer = LoggingWriter(
+        DeltaTableWriter(
+            spark_conf={
+                "spark.databricks.delta.optimizeWrite.enabled": "true",
+                "spark.databricks.delta.autoCompact.enabled": "true",
+            }
+        )
+    )
     
     df = metadata.transform(reader.read(spark, 
                                         schema= "sales", 
