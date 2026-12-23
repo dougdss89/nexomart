@@ -54,7 +54,7 @@ UV_PROJECT = os.environ["UV_PROJECT"]
 
 # Low, fixed per-table volume for the stream. min == max so each volume-driven seeder draws exactly
 # this many rows per cycle instead of a random range.
-STREAM_COUNT = 100
+STREAM_COUNT = 1000
 STREAM_COUNT_ARGS = f"--min-count {STREAM_COUNT} --max-count {STREAM_COUNT}"
 
 DEFAULT_ARGS: dict[str, Any] = {
