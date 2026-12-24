@@ -20,19 +20,19 @@ def ingestion_product_category_raw(spark: SparkSession) -> dict:
     metadata = CompositeTransformer(
         [
             LoggingTransformer(AuditTransformer(layer = "bronze")),
-            LoggingTransformer(MetadataTransformer(dataset= "product_product_category")),
+            LoggingTransformer(MetadataTransformer(dataset= "product_productcategory")),
         ]
     )
     
     df = metadata.transform(reader.read(spark, 
                                         schema= "product", 
-                                        table= "product_category",
+                                        table= "productcategory",
                                 ))
     
     return writer.write(spark, 
                         df, 
                         layer= "bronze", 
                         schema= "product", 
-                        table="product_category",
+                        table="productcategory",
                         partition_column= "date_partition",
                     )
