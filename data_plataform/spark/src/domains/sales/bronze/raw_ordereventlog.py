@@ -24,17 +24,17 @@ def ingestion_ordereventlog_raw(spark: SparkSession) -> dict:
     metadata = CompositeTransformer(
         [
             AuditTransformer(layer="bronze"),
-            MetadataTransformer(dataset= "sales_orderventlog"),
+            MetadataTransformer(dataset= "sales_ordereventlog"),
         ]
     )
     
     df = metadata.transform(reader.read(spark, 
-                                        schema= "bronze", 
+                                        schema= "sales", 
                                         table= "ordereventlog",))
     
     return writer.write(spark,
                         df,
                         layer = "bronze",
                         schema = "sales",
-                        table = "orderventlog",
+                        table = "ordereventlog",
                         partition_column= "date_partition",)

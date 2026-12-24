@@ -25,18 +25,18 @@ def ingestion_specialoffer_product_raw(spark: SparkSession) -> dict:
     metadata = CompositeTransformer(
         [
             AuditTransformer(layer = "bronze"),
-            MetadataTransformer(dataset= "sales_specialoffer_product",),
+            MetadataTransformer(dataset= "sales_specialofferproduct",),
             
         ]
     )
     
     df = metadata.transform(reader.read(spark,
                                         schema= "sales",
-                                        table= "specialoffer_product",))
+                                        table= "specialofferproduct",))
     
     return writer.write(spark, 
                         df,
                         layer= "bronze",
                         schema= "sales",
-                        table= "specialoffer_product",
+                        table= "specialofferproduct",
                         partition_column= "date_partition",)
