@@ -32,19 +32,19 @@ def ingestion_purchase_vendor_raw(spark: SparkSession) -> dict:
     metadata = CompositeTransformer(
         [
             AuditTransformer(layer="bronze"), 
-            MetadataTransformer(dataset="purchase_purchasevendor"),
+            MetadataTransformer(dataset="purchasing_vendor"),
         ]
     )
 
     df = metadata.transform(reader.read(spark, 
-                                        schema="purchase", 
-                                        table="purchasevendor",))
+                                        schema="purchasing", 
+                                        table="vendor",))
 
     return writer.write(
         spark,
         df,
         layer="bronze",
-        schema="purchase",
-        table="purchase_vendor",
+        schema="purchasing",
+        table="vendor",
         partition_column="date_partition",
     )
