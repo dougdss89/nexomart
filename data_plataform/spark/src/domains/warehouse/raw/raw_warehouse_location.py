@@ -23,7 +23,7 @@ def ingestion_warehouse_location_raw(spark: SparkSession) -> dict:
     metadata = CompositeTransformer(
         [
             LoggingTransformer(AuditTransformer(layer = "bronze")),
-            LoggingTransformer(MetadataTransformer(dataset= "warehouse",)), 
+            LoggingTransformer(MetadataTransformer(dataset= "warehouse_warehouselocation",)), 
         ]
     )
     
@@ -36,6 +36,6 @@ def ingestion_warehouse_location_raw(spark: SparkSession) -> dict:
                         df,
                         layer= "bronze",
                         schema= "warehouse",
-                        table= "warehouse_location",
+                        table= "warehouselocation",
                         partition_column= "date_partition",)
     

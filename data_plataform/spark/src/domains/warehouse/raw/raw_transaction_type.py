@@ -23,7 +23,7 @@ def ingestion_transaction_type_raw(spark: SparkSession) -> dict:
     metadata = CompositeTransformer(
         [
             LoggingTransformer(AuditTransformer(layer = "bronze")),
-            LoggingTransformer(MetadataTransformer(dataset= "warehouse",)), 
+            LoggingTransformer(MetadataTransformer(dataset= "warehouse_transactiontype",)), 
         ]
     )
     
@@ -36,6 +36,6 @@ def ingestion_transaction_type_raw(spark: SparkSession) -> dict:
                         df,
                         layer= "bronze",
                         schema= "warehouse",
-                        table= "transaction_type",
+                        table= "transactiontype",
                         partition_column= "date_partition",)
     
