@@ -1,4 +1,5 @@
 from pyspark.sql import SparkSession
+from pyspark.sql.types import DecimalType
 
 from spark.src.common.incremental_reader import IncrementalReader
 from spark.src.common.reader import LoggingReader, ParquetLandingReader
@@ -15,7 +16,16 @@ def ingestion_marketing_dailyperformance(spark: SparkSession) -> dict:
     adding metadata transformations.
     """
 
-    reader = IncrementalReader(LoggingReader(ParquetLandingReader()))
+    reader = IncrementalReader(
+        LoggingReader(
+            ParquetLandingReader(
+                schema_overrides={
+                    "cost": DecimalType(19, 4),
+                    "conversion_value": DecimalType(19, 2),
+                },
+            )
+        )
+    )
     writer = LoggingWriter(
         DeltaTableWriter(
             spark_conf={
