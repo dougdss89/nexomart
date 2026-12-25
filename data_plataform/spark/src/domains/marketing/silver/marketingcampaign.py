@@ -16,7 +16,7 @@ from spark.src.transformers.toDecimal import NormalizeToDecimal
 from spark.src.transformers.totimestamp import NormalizeToTimestamp
 
 
-def ingestion_marketcampaign_silver(spark: SparkSession) -> dict:
+def ingestion_marketingcampaign_silver(spark: SparkSession) -> dict:
     reader = LoggingReader(IncrementalReader(DeltaTableReader(layer="bronze"), layer="silver"))
 
     validator = NoduplicateMergeKeysValidator()
