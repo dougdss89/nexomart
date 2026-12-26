@@ -1,12 +1,10 @@
 """
 Gold Iceberg — dim_productcategory
 Reads from the Silver layer (Iceberg), writes Iceberg via IcebergHiveCatalog (iceberglake).
-Trino reads via the iceberglake catalog (iceberg connector + hive metastore).
 
 Architecture:
   Silver Iceberg →  iceberglake.gold.gold_dim_productcategory
                         ↑ Iceberg (HiveCatalog → Hive Metastore)
-                        ↑ Trino reads via trino/catalog/iceberglake.properties
 """
 
 from sys import exit
@@ -53,7 +51,6 @@ if __name__ == "__main__":
         spark.sql(f"CREATE NAMESPACE IF NOT EXISTS iceberglake.{SCHEMA}")
 
         # Writes Iceberg via IcebergHiveCatalog — registered in the Hive Metastore
-        # Trino reads via trino/catalog/iceberglake.properties (iceberg + hive)
         (
             df.writeTo(f"iceberglake.{SCHEMA}.{GOLD_TABLE}")
             .tableProperty("write.format.default", "parquet")

@@ -140,7 +140,7 @@ services:
 
     # Sized to fit 3 replicas (docker compose up -d --scale spark-worker=3) within a
     # 24-core / 54GB Docker budget, leaving room for the rest of the stack (Postgres,
-    # MinIO, Hive Metastore, Trino, Airflow, dbapi). Smaller, more numerous workers are
+    # MinIO, Hive Metastore, Airflow, dbapi). Smaller, more numerous workers are
     # also better for tuning exercises: they force real shuffle/spill instead of a
     # single giant worker solving everything in local memory.
     # Adjust SPARK_WORKER_CORES/MEMORY in configs/secrets.env, not here.

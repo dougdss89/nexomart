@@ -42,7 +42,7 @@ Each platform has a specific function in the ecosystem. Mixing up those function
 
 ### PART 1 — Positioning: Who Are You Talking To?
 
-**MARINA:** Before recording the first frame, we need to answer a fundamental question: who is your audience? This project — FastAPI, Airflow, Spark, Iceberg, Trino, MinIO, Nessie — is dense. If you talk to beginners, you'll need 20 videos just on fundamentals. If you talk to seniors, you can get straight to the point. That decision changes everything.
+**MARINA:** Before recording the first frame, we need to answer a fundamental question: who is your audience? This project — FastAPI, Airflow, Spark, Iceberg, MinIO, Nessie — is dense. If you talk to beginners, you'll need 20 videos just on fundamentals. If you talk to seniors, you can get straight to the point. That decision changes everything.
 
 **ALEX:** I'd say the ideal audience here is **mid-level data engineers and curious backend developers** who have already been through the frustration of putting together a data stack and discovered it's a minefield. They know Docker, they've seen Airflow before, but they've never put all of this together cohesively. That's the pain you solve — and pain is the beginning of every good story.
 
@@ -60,11 +60,11 @@ Each platform has a specific function in the ecosystem. Mixing up those function
 
 - **Act 1 (Problem):** "Have you ever tried to put together a data platform and gotten lost among 10 tools that don't talk to each other?"
 - **Act 2 (Journey):** Here you show the path — the architecture decisions, the mistakes, the configuration, the code.
-- **Act 3 (Resolution):** Data flowing from FastAPI to Trino, the query working, the dashboard appearing. The visual satisfaction of the system operating.
+- **Act 3 (Resolution):** Data flowing from FastAPI to Power BI, the query working, the dashboard appearing. The visual satisfaction of the system operating.
 
 **MARINA:** This is essential. Most technical videos start straight into Act 2 — installation, configuration, code. Without Act 1, the audience doesn't know *why* they should care. You lose the viewer in the first 30 seconds.
 
-**RAFAEL:** On YouTube, the first **15 to 30 seconds** determine whether the person stays or leaves. I recommend starting with the *final result running*: Trino querying an Iceberg table, an Airflow pipeline completing, the data appearing. Show the destination before starting the journey. Then go back to "but how did we get here?"
+**RAFAEL:** On YouTube, the first **15 to 30 seconds** determine whether the person stays or leaves. I recommend starting with the *final result running*: Spark SQL querying a Delta table, an Airflow pipeline completing, the data appearing. Show the destination before starting the journey. Then go back to "but how did we get here?"
 
 **ALEX:** That's what we call *in medias res* — starting in the middle of the action. The most powerful opening for the first video would be something like: "This terminal here is querying 50 million records in under 3 seconds. This pipeline generated this data 10 minutes ago. And all of this runs on your machine, with Docker, without spending a cent on cloud." — pause — "Let's build it?"
 
@@ -80,7 +80,7 @@ Each platform has a specific function in the ecosystem. Mixing up those function
 - **MinIO** = "It's Amazon's S3, but it runs on your machine"
 - **Nessie** = "It's Git for your data — you can create data branches, commit, rollback"
 - **Iceberg** = "It's the layer that makes your data table smart: it knows what changed, when it changed, and who changed it"
-- **Trino** = "It's the Google of your data — it doesn't store anything, it just knows where everything is and returns the result fast"
+- **Spark Thrift Server** = "It's the front desk of your lake — it doesn't store anything, it takes the SQL question from Power BI and brings back the answer"
 - **Airflow** = "It's your platform's schedule — it decides what runs, when it runs, and in what order"
 
 **RAFAEL:** Each of these analogies can open an entire video. And visually, simple animated diagrams — even ones made in Excalidraw or in Python itself like you already did in `diagram.py` — are worth more than a thousand words. Show the data *moving* between services with arrows.
@@ -143,10 +143,10 @@ Each platform has a specific function in the ecosystem. Mixing up those function
 | EP03 | Distributed Storage — MinIO, Delta Lake, and the Hive Metastore | MinIO + Delta Lake + Hive Metastore |
 | EP04 | Processing at Scale with Spark — from Ingestion to Bronze | Spark + Autoloader + Airflow |
 | EP05 | Kafka Enters the Stack — Event-Driven and the Outbox Pattern | Kafka + Schema Registry + Outbox |
-| EP06 | CQRS in Practice — Read Path via Trino over Delta Lake | Trino + CQRS |
+| EP06 | CQRS in Practice — Read Path via Spark SQL over Delta Lake | Spark Thrift Server + CQRS |
 | EP07 | Data Quality — Chaos Engineering, dbt, and Great Expectations | dbt + Great Expectations + OpenLineage |
 | EP08 | Observability — OpenTelemetry, Prometheus, and Data Lineage | OpenTelemetry + Prometheus + Marquez |
-| EP09 | The Full Pipeline — from Kafka Event to Trino Dashboard | Full integration |
+| EP09 | The Full Pipeline — from Kafka Event to Power BI Dashboard | Full integration |
 
 **ALEX:** Notice that this structure has a perfect arc: EP01 is the promise, EPs 02-09 are the journey (each service is a "boss"), and EP10 is the resolution — everything working together. It's the hero's structure applied to data engineering.
 
@@ -210,14 +210,14 @@ The second playlist has standalone value. Someone who's never going to build the
 | EP05 | Fast Track | Kafka Enters the Stack — Event-Driven and the Outbox Pattern | 22 min |
 | EP05.1 | Deep Track | Structured Streaming and Kafka in Spark — offset management and checkpoints | 12 min |
 | Club T4 | Theory Track | The Hard Parts — decomposition and CQRS in distributed systems | 10 min |
-| EP06 | Fast Track | CQRS in Practice — Read Path via Trino over Delta Lake | 20 min |
-| EP06.1 | Deep Track | What is Federated SQL? How Trino queries without moving data | 10 min |
+| EP06 | Fast Track | CQRS in Practice — Read Path via Spark SQL over Delta Lake | 20 min |
+| EP06.1 | Deep Track | What is a SQL endpoint? How the Spark Thrift Server serves BI without moving data | 10 min |
 | EP07 | Fast Track | Data Quality — Chaos Engineering, dbt, and Great Expectations | 20 min |
 | EP07.1 | Deep Track | dbt in practice — Silver → Gold transformations over Delta Lake | 12 min |
 | EP07.2 | Deep Track | What is Chaos Engineering in data? Quality, fraud, and anomalies | 12 min |
 | EP08 | Fast Track | Observability — OpenTelemetry, Prometheus, and Data Lineage | 20 min |
 | EP08.1 | Deep Track | OpenTelemetry in data pipelines — traces, metrics, and logs | 10 min |
-| EP09 | Fast Track | The Full Pipeline — from Kafka Event to Trino Dashboard | 25 min |
+| EP09 | Fast Track | The Full Pipeline — from Kafka Event to Power BI Dashboard | 25 min |
 
 ---
 
@@ -519,7 +519,7 @@ Medium is the only channel where content has increasing value over time — an a
 | EP02 FastAPI | "fastapi postgresql async sqlalchemy 2.0" |
 | EP03 Delta Lake | "delta lake tutorial docker hive metastore" |
 | EP07 Airflow | "apache airflow docker compose tutorial" |
-| EP08 Trino | "trino delta lake query tutorial" |
+| EP08 Spark SQL | "spark thrift server delta lake power bi" |
 | EP09 Seeders | "chaos engineering data quality python" |
 
 **Medium article structure:**
@@ -775,7 +775,7 @@ The OLTP → Dimensional transformation is the heart of the series. Kimball (Clu
 | ADR-003 | Chaos Engineering as a data quality strategy | Fundamentals of DE — reliability as a discipline | Accepted |
 | ADR-004 | Kafka as a buffer between the API and storage (event-driven) | DDIA Ch. 11 — Stream Processing and the immutable log | Proposed |
 | ADR-005 | Outbox Pattern for exactly-once semantics with Kafka | DDD (Khononov) — domain consistency and transactions | Proposed |
-| ADR-006 | CQRS with Trino to separate read/write paths | The Hard Parts — decomposition and architectural trade-offs | Proposed |
+| ADR-006 | CQRS with Spark SQL to separate read/write paths | The Hard Parts — decomposition and architectural trade-offs | Proposed |
 | ADR-007 | dbt as the Silver → Gold transformation layer | Fundamentals of DE — transformation and quality as practice | Proposed |
 | ADR-008 | OpenLineage + Marquez for lineage traceability | Fundamentals of DE — data observability | Proposed |
 
@@ -906,5 +906,5 @@ The OLTP → Dimensional transformation is the heart of the series. Kimball (Clu
 ---
 
 *Generated on: 2026-04-23 | Updated on: 2026-04-25*
-*Base: Data Platform with FastAPI, Kafka, Airflow, Spark, Delta Lake, Hive Metastore, MinIO, Trino, dbt, OpenTelemetry*
+*Base: Data Platform with FastAPI, Kafka, Airflow, Spark, Delta Lake, Hive Metastore, MinIO, dbt, OpenTelemetry*
 *Branch added: Theory Track (Book Club) + Discord + ADRs as content*
