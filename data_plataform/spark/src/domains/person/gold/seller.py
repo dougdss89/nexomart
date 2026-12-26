@@ -1,5 +1,5 @@
 import pyspark.sql.functions as F
-from pyspark.sql import SparkSession, DataFrame
+from pyspark.sql import DataFrame, SparkSession
 
 from spark.src.common.reader import DeltaTableReader, LoggingReader
 from spark.src.common.transformer import CompositeTransformer, LoggingTransformer
@@ -51,6 +51,7 @@ GOLD_COLUMNS = [
     "_source_layer",
 ]
 
+
 def build_seller_gold(
     sellers: DataFrame, countries: DataFrame, reference_date: str | None = None
 ) -> DataFrame:
@@ -80,7 +81,14 @@ def ingestion_seller_gold(spark: SparkSession, reference_date: str | None = None
     """Silver -> Gold for person.seller_profile, recomputed in full on every run."""
 
     reader = LoggingReader(DeltaTableReader(layer="silver"))
-    writer = LoggingWriter(DeltaTableWriter(mode="overwrite", partition_column="country_code"))
+
+    writer = LoggingWriter(
+        DeltaTableWriter(
+            mode="overwrite",
+            partition_column="country_code",
+            options={"optimizeWrite": "true"},
+        )
+    )
 
     df = build_seller_gold(
         reader.read(spark, schema="person", table="seller"),

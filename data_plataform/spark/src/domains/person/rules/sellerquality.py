@@ -12,7 +12,6 @@ class SellerQualityTransformer(BaseTransformer):
     type or the document is missing. Check digits are not validated.
     support_email_valid: one @ and a domain with a TLD.
     dq_issue_count / has_dq_issue summarise the three."""
-    
 
     def __init__(
         self,
@@ -23,7 +22,6 @@ class SellerQualityTransformer(BaseTransformer):
         document_col: str = "social_number",
         email_col: str = "information_support_email",
     ):
-        
         self._agency = agency_col
         self._account = account_col
         self._bank_code = bank_code_col
@@ -31,7 +29,6 @@ class SellerQualityTransformer(BaseTransformer):
         self._document = document_col
         self._email = email_col
 
-    
     def transform(self, df: DataFrame) -> DataFrame:
         bank_valid = F.coalesce(
             F.col(self._agency).rlike(r"^[0-9]{3,5}$")
@@ -39,12 +36,12 @@ class SellerQualityTransformer(BaseTransformer):
             & F.col(self._bank_code).rlike(r"^[0-9]{3}$"),
             F.lit(False),
         )
-        
+
         digits = F.length(F.regexp_replace(F.col(self._document), r"\D", ""))
         expected = F.when(F.col(self._type) == "business", 14).when(
             F.col(self._type) == "individual", 11
         )
-        
+
         doc_mismatch = F.when(
             expected.isNotNull() & F.col(self._document).isNotNull(), digits != expected
         )
@@ -60,16 +57,11 @@ class SellerQualityTransformer(BaseTransformer):
                 "support_email_valid": email_valid,
             }
         )
-        
+
         issues = (
             (~F.col("bank_data_valid")).cast("int")
             + F.coalesce(F.col("document_type_mismatch"), F.lit(False)).cast("int")
             + (~F.col("support_email_valid")).cast("int")
         )
-        
-        return df.withColumns(
-            {
-                "dq_issue_count": issues,
-                "has_dq_issue": issues > 0
-            }
-        )
+
+        return df.withColumns({"dq_issue_count": issues, "has_dq_issue": issues > 0})
