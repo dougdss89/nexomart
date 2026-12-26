@@ -148,6 +148,11 @@ class DeltaMergeHistory(DeltaMergeWriter):
       before the MERGE (old versions get NULL). Only track_columns create versions, so a new column
       has to be listed there to version future changes. With False, source columns the target
       lacks are dropped from the insert and the target schema stays as created.
+    - surrogate_key_column (default None, off): name of a BIGINT column that identifies one version
+      of a key, `xxhash64(<merge keys cast to string>, unix_micros(valid_from))`. It is
+      deterministic, so a fact can compute the same value without reading the dimension. Two
+      versions of a key with the same valid_from get the same value. Turning it on for an existing
+      table adds the column with NULL on the old rows (schema_evolution); they are not backfilled.
     - valid_to is NULL while the row is current, so "as of" queries use
       `valid_from <= ts AND (valid_to IS NULL OR valid_to > ts)`.
     """
@@ -171,6 +176,7 @@ class DeltaMergeHistory(DeltaMergeWriter):
         valid_to_column: str = "valid_to",
         is_current_column: str = "is_current",
         hash_column: str = "row_hash",
+        surrogate_key_column: str | None = None,
     ):
         if not track_columns:
             raise ValueError("DeltaMergeHistory needs track_columns")
@@ -191,6 +197,7 @@ class DeltaMergeHistory(DeltaMergeWriter):
         self._valid_to = valid_to_column
         self._is_current = is_current_column
         self._hash = hash_column
+        self._surrogate_key = surrogate_key_column
 
     def _with_history_columns(self, df: DataFrame) -> DataFrame:
         # Null-safe: a NULL and the text "NULL" must not hash the same.
@@ -201,7 +208,7 @@ class DeltaMergeHistory(DeltaMergeWriter):
             F.col(self._effective_column) if self._effective_column else F.current_timestamp()
         )
 
-        return df.withColumns(
+        df = df.withColumns(
             {
                 self._hash: F.sha2(F.concat_ws("\x1f", *parts), 256),
                 self._valid_from: changed_at.cast("timestamp"),
@@ -209,6 +216,19 @@ class DeltaMergeHistory(DeltaMergeWriter):
                 self._is_current: F.lit(True),
             }
         )
+
+        if self._surrogate_key:
+            # Keys as strings and valid_from as epoch micros: the value does not depend on the
+            # key's integer width or on the session time zone, so a fact can recompute it.
+            df = df.withColumn(
+                self._surrogate_key,
+                F.xxhash64(
+                    *[F.col(k).cast("string") for k in self._merge_keys],
+                    F.unix_micros(F.col(self._valid_from)),
+                ),
+            )
+
+        return df
 
     @staticmethod
     def _add_missing_columns(spark: SparkSession, versioned: DataFrame, target_table: str) -> None:

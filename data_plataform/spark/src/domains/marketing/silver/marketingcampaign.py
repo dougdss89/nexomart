@@ -32,6 +32,7 @@ def ingestion_marketingcampaign_silver(spark: SparkSession) -> dict:
                 "budget_type",
             ],
             schema_evolution=True,
+            surrogate_key_column="campaign_sk",
             spark_conf={
                 "spark.databricks.delta.optimizeWrite.enabled": "true",
                 "spark.databricks.delta.autoCompact.enabled": "true",
@@ -55,7 +56,7 @@ def ingestion_marketingcampaign_silver(spark: SparkSession) -> dict:
                     [
                         "campaign_name",
                         "utm_campaign",
-                        "budge_type",
+                        "budget_type",
                         "status",
                         "bidding_strategy",
                         "ad_schedule",
@@ -89,7 +90,7 @@ def ingestion_marketingcampaign_silver(spark: SparkSession) -> dict:
                     [
                         "campaign_name",
                         "utm_campaign",
-                        "budge_type",
+                        "budget_type",
                         "status",
                         "bidding_strategy",
                         "ad_schedule",
@@ -106,8 +107,8 @@ def ingestion_marketingcampaign_silver(spark: SparkSession) -> dict:
     df = transform.transform(
         reader.read(
             spark,
-            schema="bronze",
-            table="marketcampaign",
+            schema="marketing",
+            table="marketingcampaign",
         )
     )
 
@@ -115,6 +116,6 @@ def ingestion_marketingcampaign_silver(spark: SparkSession) -> dict:
         spark,
         df,
         layer="silver",
-        schema="bronze",
-        table="marketcampaign",
+        schema="marketing",
+        table="marketingcampaign",
     )

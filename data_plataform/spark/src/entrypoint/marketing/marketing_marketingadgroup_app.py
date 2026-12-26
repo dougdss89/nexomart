@@ -3,14 +3,18 @@ import argparse
 from pyspark.sql import SparkSession
 
 from spark.src.common.run_config import add_conf_argument, parse_conf
-from spark.src.domains.marketing.bronze.raw_marketingadgroup import ingestion_marketing_marketingadgroup
+from spark.src.domains.marketing.bronze.raw_marketingadgroup import (
+    ingestion_marketing_marketingadgroup,
+)
 from spark.src.domains.marketing.silver.marketingadgroup import ingestion_marketingadgroup_silver
 
 LAYERS = ("bronze", "silver", "gold")
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="marketing.marketingadgroup medallion layer runner")
+    parser = argparse.ArgumentParser(
+        description="marketing.marketingadgroup medallion layer runner"
+    )
     parser.add_argument("--layer", choices=LAYERS, required=True)
     parser.add_argument("--reference-date", default=None, help="YYYY-MM-DD, gold only")
     add_conf_argument(parser)
