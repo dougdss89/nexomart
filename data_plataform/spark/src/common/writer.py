@@ -144,7 +144,10 @@ class DeltaMergeHistory(DeltaMergeWriter):
     - effective_column: source column holding when the change happened (becomes valid_from). If
       None, the write time is used.
     - The source needs one row per merge key per batch (NoduplicateMergeKeysValidator).
-    - The schema is fixed at creation: new source columns are not added (no schema evolution).
+    - schema_evolution (default True): source columns missing from the target are added to it
+      before the MERGE (old versions get NULL). Only track_columns create versions, so a new column
+      has to be listed there to version future changes. With False, source columns the target
+      lacks are dropped from the insert and the target schema stays as created.
     - valid_to is NULL while the row is current, so "as of" queries use
       `valid_from <= ts AND (valid_to IS NULL OR valid_to > ts)`.
     """
@@ -162,6 +165,7 @@ class DeltaMergeHistory(DeltaMergeWriter):
         options: dict[str, str] | None = None,
         spark_conf: dict[str, str] | None = None,
         partition_column: str | None = None,
+        schema_evolution: bool = True,
         effective_column: str | None = None,
         valid_from_column: str = "valid_from",
         valid_to_column: str = "valid_to",
@@ -176,7 +180,7 @@ class DeltaMergeHistory(DeltaMergeWriter):
             validator=validator,
             project=project,
             cluster_by=cluster_by,
-            schema_evolution=False,
+            schema_evolution=schema_evolution,
             options=options,
             spark_conf=spark_conf,
             partition_column=partition_column,
@@ -205,6 +209,17 @@ class DeltaMergeHistory(DeltaMergeWriter):
                 self._is_current: F.lit(True),
             }
         )
+
+    @staticmethod
+    def _add_missing_columns(spark: SparkSession, versioned: DataFrame, target_table: str) -> None:
+        """MERGE with explicit actions does not evolve the schema, so the columns the batch brings
+        and the target lacks are added up front."""
+        existing = {c.lower() for c in spark.table(target_table).columns}
+        missing = [f for f in versioned.schema.fields if f.name.lower() not in existing]
+
+        if missing:
+            columns = ", ".join(f"`{f.name}` {f.dataType.simpleString()}" for f in missing)
+            spark.sql(f"ALTER TABLE {target_table} ADD COLUMNS ({columns})")
 
     def _stage(self, spark: SparkSession, versioned: DataFrame, target_table: str) -> DataFrame:
         """Every source row once with its real key (matches the current row: closes it if changed,
@@ -266,6 +281,13 @@ class DeltaMergeHistory(DeltaMergeWriter):
             for key, value in self._options.items():
                 spark.conf.set(key, value)
 
+            if self._schema_evolution:
+                self._add_missing_columns(spark, versioned, target_table)
+                insert_columns = versioned.columns
+            else:
+                target_columns = set(spark.table(target_table).columns)
+                insert_columns = [c for c in versioned.columns if c in target_columns]
+
             staged = self._stage(spark, versioned, target_table)
             condition = (
                 " AND ".join(f"t.{k} = s.{self._MATCH_PREFIX}{k}" for k in self._merge_keys)
@@ -280,7 +302,7 @@ class DeltaMergeHistory(DeltaMergeWriter):
                     condition=f"t.{self._hash} <> s.{self._hash}",
                     set={self._is_current: "false", self._valid_to: f"s.{self._valid_from}"},
                 )
-                .whenNotMatchedInsert(values={c: f"s.{c}" for c in versioned.columns})
+                .whenNotMatchedInsert(values={c: f"s.{c}" for c in insert_columns})
                 .execute()
             )
 
