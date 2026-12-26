@@ -57,11 +57,8 @@ def ingestion_marketingadgroup_silver(spark: SparkSession) -> dict:
             LoggingTransformer(
                 CleanStringsTransformer(
                     [
-                        "device_types",
                         "ad_group_name",
                         "external_id",
-                        "geo_location_include",
-                        "geo_location_exclude",
                     ]
                 )
             ),
