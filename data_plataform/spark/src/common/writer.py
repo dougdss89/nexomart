@@ -40,10 +40,12 @@ class DeltaTableWriter(TableWriter):
         project: str = "nexomart",
         mode: str = "append",
         options: dict[str, str] | None = None,
+        spark_conf: dict[str, str] | None = None,
         partition_column: str | None = None,
     ):
         self._project = project
         self._options: dict[str, Any] = options or {}
+        self._spark_conf = spark_conf or {}
         self._mode = mode
         self._partition = partition_column
 
@@ -63,7 +65,10 @@ class DeltaTableWriter(TableWriter):
         if partition_column is None:
             raise ValueError("DeltaTableWriter needs partition_column")
 
-        write_delta(spark, df, full_table, partition_column, mode=self._mode, options=self._options)
+        with session_conf(spark, self._spark_conf):
+            write_delta(
+                spark, df, full_table, partition_column, mode=self._mode, options=self._options
+            )
 
         return {"status": "success", "table": f"{full_table}"}
 
