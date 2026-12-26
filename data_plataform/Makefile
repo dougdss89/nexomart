@@ -1,7 +1,7 @@
 .DEFAULT_GOAL := help
 SECRETS       := configs/secrets.env
 COMPOSE       := docker compose --env-file $(SECRETS)
-WORKERS       ?= 4
+WORKERS       ?= 3
 
 # ── Help ────────────────────────────────────────────────────────────────────────
 .PHONY: help

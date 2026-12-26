@@ -8,10 +8,10 @@ from airflow import DAG
 
 person = partial(layer_task, "person")
 
-# 4 workers x 4 cores x 8g: one executor fills a worker. cores.max in multiples of 4
-# splits the cluster: customer gets 2 workers, customer_email gets 1, one stays free.
-CUSTOMER_CONF = {"spark.cores.max": "8"}
-EMAIL_CONF = {"spark.cores.max": "4"}
+# 3 workers x 5 cores x 12g: one executor fills a worker. cores.max in multiples of 5
+# splits the cluster: customer gets 2 workers, customer_email gets the third.
+CUSTOMER_CONF = {"spark.cores.max": "10"}
+EMAIL_CONF = {"spark.cores.max": "5"}
 
 with DAG(
     dag_id="nexomart_person_customer_dag",
@@ -32,7 +32,7 @@ with DAG(
             ["--runtime-conf", "spark.sql.shuffle.partitions=64"],
             conf={
                 **CUSTOMER_CONF,
-                "spark.executor.memory": "8g",
+                "spark.executor.memory": "12g",
             },  # launch-time, goes to spark-submit
         )
         customer_silver = person(
