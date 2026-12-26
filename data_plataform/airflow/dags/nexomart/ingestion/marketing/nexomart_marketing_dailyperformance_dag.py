@@ -6,6 +6,8 @@ from nexomart.common.layer_tasks import DEFAULT_ARGS, layer_task
 
 from airflow import DAG
 
+DAILYPERFCONF = {"spark.cores.max": "8"}
+
 marketing = partial(layer_task, "marketing")
 
 with DAG(
@@ -20,8 +22,20 @@ with DAG(
     end = EmptyOperator(task_id="end")
 
     with TaskGroup("dailyperformance", prefix_group_id=False) as dailyperformance:
-        dailyperformance_bronze = marketing("dailyperformance", "bronze")
-        dailyperformance_silver = marketing("dailyperformance", "silver")
+        dailyperformance_bronze = marketing(
+            "dailyperformance",
+            "bronze",
+            conf={
+                **DAILYPERFCONF,
+                "spark.executor.memory": "8g",
+            },
+        )
+        dailyperformance_silver = marketing(
+            "dailyperformance",
+            "silver",
+            ["--runtime-conf", "spark.sql.shuffle.partitions=64"],
+            conf=DAILYPERFCONF,
+        )
 
         dailyperformance_bronze.set_downstream(dailyperformance_silver)
 
