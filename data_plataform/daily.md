@@ -27,7 +27,7 @@ Airflow (Celery) DAGs  ------>  MinIO 'landing' (Parquet, partitioned by date)
  - ingestion / streaming DAGs          v
                                 Bronze -> Silver -> Gold (Delta, Hive Metastore)
                                                |
-                                             Trino 483 (SQL federation)
+                              Spark Thrift Server (planned) -> Power BI
 ```
 
 - **Network:** every container sits on the shared Docker network `hadoopcluster`.
@@ -56,7 +56,7 @@ Airflow (Celery) DAGs  ------>  MinIO 'landing' (Parquet, partitioned by date)
 | Ingestion | Watermark per table: `COALESCE(updated_at, created_at) > watermark` | `dbapi/api/seeder/ingestions` |
 | Airflow | One `TaskGroup` per layer, thin `>>` edges that mirror real FKs | `airflow/dags/nexomat` |
 | Guard rails | Sentinel file `.nexomart_real_disk` checked in container entrypoints | `postgres/`, `minio/` compose |
-| Config | `${VAR}` in compose, `${ENV:VAR}` in Trino, `.template` + `envsubst` for Spark/Hive | `Makefile`, `configs/` |
+| Config | `${VAR}` in compose, `.template` + `envsubst` for Spark/Hive | `Makefile`, `configs/` |
 
 ---
 
@@ -907,6 +907,20 @@ by the user from code shown in the chat.
   - existing headers keep their old statuses, including `Shipped` and the capitalised variants, until a
     mutation run moves them;
   - the 521k headers with the old trails (see the entry above).
+
+### 2026-12-25: Trino removed; Power BI will read Gold through the Spark Thrift Server
+
+- **Why:** nothing used Trino. dbt had no models, the `golddw` serving database was never created and no
+  DAG called it, while its two containers reserved up to 6 CPUs and 18 GB. Spark covers the processing.
+- **Done:** deleted `trino/`, its `make` targets, the `TRINO_*` and `POSTGRES_GOLD_DB` variables,
+  `configs/profiles.yml` and the `trino` / `dbt-trino` packages in the Airflow image. Docs, contracts and
+  the architecture diagram now show Spark SQL and the Spark Thrift Server.
+- **Decided:** Power BI reads Gold directly, with no serving copy in Postgres. dbt stays for the Gold
+  marts, with the `dbt-spark` adapter, configured when the first mart is written.
+- **Verified:** a temporary Thrift Server (Spark image, `local[2]`) answered JDBC queries from another
+  container on `nexomart_gold.humanresources_employee_profile` and `nexomart_gold.person_seller_profile`.
+- **Not verified / open:** Power BI itself has not been connected; there is no `spark-thriftserver` service
+  yet; the Airflow image was not rebuilt.
 
 ---
 

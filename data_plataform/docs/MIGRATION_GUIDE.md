@@ -230,7 +230,7 @@ For each migrated seeder:
 ## Next Steps
 
 1. **Migrate priority seeders** (sales, purchasing, warehouse, person)
-2. **Create data quality dashboards** (Trino + analytical queries)
+2. **Create data quality dashboards** (Spark SQL + analytical queries)
 3. **Implement cleaning pipelines** (dbt models)
 4. **Train fraud detection models** (ML)
 5. **Integrate with validation tools** (Great Expectations, Soda)
