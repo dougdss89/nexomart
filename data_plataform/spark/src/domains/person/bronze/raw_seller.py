@@ -20,16 +20,28 @@ def ingestion_seller_raw(spark: SparkSession) -> dict:
     """
 
     reader = IncrementalReader(LoggingReader(ParquetLandingReader()))
-    writer = LoggingWriter(DeltaTableWriter())
+    writer = LoggingWriter(
+        DeltaTableWriter(
+            spark_conf={
+                "spark.databricks.delta.optimizeWrite.enabled": "true",
+                "spark.databricks.delta.autoCompact.enabled": "true",
+            }
+        )
+    )
     metadata = CompositeTransformer(
-        [AuditTransformer("bronze"), 
-         MetadataTransformer("person_seller"),]
+        [
+            AuditTransformer("bronze"),
+            MetadataTransformer("person_seller"),
+        ]
     )
 
-    df = metadata.transform(reader.read(spark, 
-                                        schema="person", 
-                                        table="seller",
-                                    ))
+    df = metadata.transform(
+        reader.read(
+            spark,
+            schema="person",
+            table="seller",
+        )
+    )
 
     return writer.write(
         spark,
