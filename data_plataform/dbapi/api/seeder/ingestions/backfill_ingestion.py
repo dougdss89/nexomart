@@ -24,11 +24,10 @@ Usage (inside the airflow-worker venv, same convention as the ingestion DAG):
 import argparse
 from datetime import UTC, datetime
 
-import psycopg2.extras
 from api.seeder.ingestions.ingestion_common import (
-    DEFAULT_CHUNKSIZE,
     EPOCH,
     _sync_database_url,
+    connect_adbc,
     ingest_table,
     set_watermark,
 )
@@ -59,16 +58,10 @@ def main() -> None:
         required=True,
         help="Comma-separated schema.table list (e.g. product.product,person.countryregion)",
     )
-    parser.add_argument("--chunksize", type=int, default=DEFAULT_CHUNKSIZE)
     args = parser.parse_args()
 
     targets = _parse_targets(args.tables)
     engine = create_engine(_sync_database_url())
-    raw_conn = engine.raw_connection()
-    # Same no-op jsonb/json loaders as ingest_schema: keep JSONB columns as the raw text Postgres
-    # already sent so the normalize step skips a wasted decode+re-encode round-trip.
-    psycopg2.extras.register_default_jsonb(raw_conn.dbapi_connection, loads=lambda raw: raw)
-    psycopg2.extras.register_default_json(raw_conn.dbapi_connection, loads=lambda raw: raw)
     try:
         now = datetime.now(UTC)
         run_date = now.strftime("%Y-%m-%d")
@@ -76,20 +69,18 @@ def main() -> None:
         print(f"Backfill of {len(targets)} table(s), run_ts={run_ts}")
 
         grand_total = 0
-        for schema, table in targets:
-            set_watermark(engine, schema, table, EPOCH)  # force a full scan on this table
-            rows = ingest_table(
-                raw_conn, engine, schema, table, run_date, run_ts, chunksize=args.chunksize
-            )
-            grand_total += rows
-            print(f"OK {schema}.{table}: {rows:,} rows re-landed")
+        with connect_adbc() as adbc_conn:
+            for schema, table in targets:
+                set_watermark(engine, schema, table, EPOCH)  # force a full scan on this table
+                rows = ingest_table(adbc_conn, engine, schema, table, run_date, run_ts)
+                grand_total += rows
+                print(f"OK {schema}.{table}: {rows:,} rows re-landed")
 
         print(f"Backfill done: {grand_total:,} rows across {len(targets)} table(s)")
     except Exception as e:
         print(f"Backfill failed: {e}")
         raise
     finally:
-        raw_conn.close()
         engine.dispose()
 
 

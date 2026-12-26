@@ -1,4 +1,5 @@
 from pyspark.sql import SparkSession
+from pyspark.sql.types import DecimalType
 
 from spark.src.common.reader import LoggingReader, ParquetLandingReader
 from spark.src.common.transformer import CompositeTransformer, LoggingTransformer
@@ -14,7 +15,14 @@ def ingestion_humanresources_jobrole(spark: SparkSession) -> dict:
     adding metadata transformations.
     """
 
-    reader = LoggingReader(ParquetLandingReader())
+    reader = LoggingReader(
+        ParquetLandingReader(
+            schema_overrides={
+                "min_salary": DecimalType(19, 4),
+                "max_salary": DecimalType(19, 4),
+            },
+        )
+    )
     writer = LoggingWriter(
         DeltaTableWriter(
             spark_conf={

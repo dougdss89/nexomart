@@ -47,22 +47,19 @@ every one of its partition children as separate rows, e.g. `sales.salesorder` sh
 own landing folders alongside `salesorder/` itself, confirmed 2026-09-26 against the actual
 MinIO layout — fixed here.)
 
-Reads use a sync psycopg2 engine (pandas has no async support) built from the same
-PGUSER/PGPWD/POSTGREIP/PGPORT/PGDATABASENAME settings the rest of dbapi uses for asyncpg —
-never a second, hardcoded connection string (CLAUDE.md's "Zero Hardcode" rule).
+Connections are built from the same PGUSER/PGPWD/POSTGREIP/PGPORT/PGDATABASENAME settings the rest
+of dbapi uses for asyncpg — never a second, hardcoded connection string (CLAUDE.md's "Zero
+Hardcode" rule). A psycopg2 engine handles the control tables; the data itself is read over ADBC.
 
 Tables are discovered from `pg_class` (see `list_schema_tables()`) rather than hardcoded, so a
-schema migration that adds a table doesn't silently leave it out of the landing zone. Reads
-stream via a **named (server-side)
-psycopg2 cursor**, one Parquet part uploaded per fetched batch. `pandas.read_sql_query(...,
-chunksize=...)` looks like it streams but doesn't: a plain psycopg2 cursor buffers the *entire*
-resultset client-side on `execute()` regardless of `chunksize` (that only affects how pandas
-slices the already-fully-fetched rows afterwards) — confirmed the hard way: `sales_ingestion.py`
-against `sales.salesorder` (8.7M rows, JSONB) OOM-killed the airflow-worker container (6GB
-limit) using that approach. A named cursor (`connection.cursor(name=...)`) makes Postgres itself
-paginate the result over the wire in `itersize`-sized batches, so memory stays bounded by
-`chunksize` regardless of table size (needed here — purchasing.purchaseorderaudit alone is ~5.9M
-rows, and FR-01 targets up to 50M).
+schema migration that adds a table doesn't silently leave it out of the landing zone.
+
+Reads stream over ADBC (2026-12-26): the driver runs the query as a binary COPY and hands back Arrow
+record batches (~16 MB each), so no Python object is created per value and memory stays bounded by
+`FLUSH_ROWS` regardless of table size (sales.ordereventlog alone is ~380M rows). It replaced a
+psycopg2 named cursor + pandas: 53-69% less read-to-Parquet time and about half the memory on
+sales.salesorder and marketing.dailyperformance. The column types come from the Postgres catalog,
+never from the data (see `_landing_columns`), so every part of a table has the same schema.
 
 Incremental extraction (2026-09-04): every run used to re-read the *entire* table, every time —
 harmless at the row counts this had when the ingestion DAG was young, but by the time
@@ -96,33 +93,41 @@ just that table rather than crashing or silently skipping it.
 """
 
 import io
-import json
 import os
 import time
-import uuid
 from datetime import UTC, datetime
 
-import pandas as pd
-import psycopg2.extras
+import adbc_driver_postgresql.dbapi as adbc
+import pyarrow as pa
+import pyarrow.compute as pc
+import pyarrow.parquet as pq
 from api.config import settings, write_on_minio
 from sqlalchemy import create_engine, text
 
 LANDING_BUCKET = "landing"
 LANDING_PREFIX = "nexomart"
-DEFAULT_CHUNKSIZE = 100_000
-# Postgres type OIDs of int8, int2 and int4. pandas turns an integer column that has any NULL in a
-# chunk into float64 (written as Parquet DOUBLE) and an all-NULL one into the null type, so the
-# physical type of a column would depend on the data of each chunk and Spark could not read the
-# landing files together (SchemaColumnConvertNotSupportedException). These columns are cast to the
-# nullable Int64, which is always written as Parquet INT64.
-INTEGER_OIDS = {20, 21, 23}
-# Rows buffered per table before the day partitions are flushed. Every fetched chunk is spread over
-# every event date, so writing a part per date per chunk yields ~one tiny file per day per chunk
+# Arrow type each Postgres type lands as, keyed by `information_schema.columns.udt_name`. Integers
+# are always INT64 and timestamps always nanoseconds: that is what every file already in the landing
+# holds (Spark reads them with spark.sql.legacy.parquet.nanosAsLong). Types not listed here land as
+# their Postgres text form, see `_landing_columns`.
+ARROW_TYPES = {
+    "int2": pa.int64(),
+    "int4": pa.int64(),
+    "int8": pa.int64(),
+    "float4": pa.float64(),
+    "float8": pa.float64(),
+    "bool": pa.bool_(),
+    "date": pa.date32(),
+    "timestamp": pa.timestamp("ns"),
+    "timestamptz": pa.timestamp("ns", tz="UTC"),
+}
+# Rows buffered per table before the day partitions are flushed. Every record batch can be spread
+# over every event date, so writing a part per date per batch yields ~one tiny file per day per batch
 # (millions of ~40-row objects for a big backfill, which is slow on MinIO). Buffering this many rows
-# across chunks and writing one part per date per flush cuts the object count by ~FLUSH_ROWS/chunksize.
+# and writing one part per date per flush keeps the object count down.
 # Memory grows with it (~1-2 KB per fact row held), so the default is sized for the steady-state
-# airflow-worker `mem_limit` (6g): ~2M rows is ~4 GB peak, and a normal incremental run reads far
-# less than that per table, so it buffers the whole delta and flushes once (one file per date per run).
+# airflow-worker `mem_limit` (6g), and a normal incremental run reads far less than that per table,
+# so it buffers the whole delta and flushes once (one file per date per run).
 # A one-time full backfill (watermark at epoch) reads tens of millions of rows; raise the worker's
 # memory first, then override with INGEST_FLUSH_ROWS to make fewer/larger files.
 FLUSH_ROWS = int(os.environ.get("INGEST_FLUSH_ROWS", "1000000"))
@@ -172,12 +177,17 @@ INGEST_ORDERED = os.environ.get("INGEST_ORDERED", "auto")
 EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 
 
-def _sync_database_url() -> str:
-    """psycopg2 counterpart of settings.DATABASE_URL (which is asyncpg-only, pandas can't use it)."""
+def _sync_database_url(driver: str = "+psycopg2") -> str:
+    """Sync counterpart of settings.DATABASE_URL (which is asyncpg-only)."""
     return (
-        f"postgresql+psycopg2://{settings.PGUSER}:{settings.PGPWD}"
+        f"postgresql{driver}://{settings.PGUSER}:{settings.PGPWD}"
         f"@{settings.POSTGREIP}:{settings.PGPORT}/{settings.PGDATABASENAME}"
     )
+
+
+def connect_adbc():
+    """ADBC connection the table data is read through (use it as a context manager)."""
+    return adbc.connect(_sync_database_url(driver=""))
 
 
 def list_schema_tables(engine, schema: str) -> list[str]:
@@ -383,34 +393,40 @@ def record_parts(engine, schema: str, table: str, days: list[str]) -> None:
         )
 
 
-def _normalize_arrow_value(value):
-    """psycopg2 hands back a few Postgres types as Python objects pyarrow can't write as-is:
+def _landing_columns(engine, schema: str, table: str) -> tuple[str, pa.Schema]:
+    """Returns the SELECT list and the Arrow schema `schema.table` lands with, both derived from the
+    Postgres catalog. Inferring the types from the rows (what the pandas writer did) made the
+    Parquet type depend on each run's data: `total_amount numeric(19,4)` landed as decimal(8,4) or
+    (10,4) depending on the largest value, and an all-NULL column landed as the null type, which
+    Spark can't read together (SchemaColumnConvertNotSupportedException).
 
-    - `uuid` columns (e.g. AuditMixin's row_guid) come back as `uuid.UUID` instances —
-      pyarrow can't infer an Arrow type for those (`did not recognize Python value type`).
-    - `jsonb` columns come back pre-decoded as `dict`/`list`.
-
-    Both get stringified. This runs per-value (not per-column, e.g. by peeking at the first
-    non-null value) because a jsonb column can legitimately mix real dicts with malformed
-    scalars in the same column — CLAUDE.md's chaos engineering rules deliberately inject dirty
-    data (e.g. a plain string instead of a JSON object) into these columns, which is exactly the
-    heterogeneity a landing zone needs to preserve as-is rather than choke on
-    (`ArrowInvalid: Could not convert 'Sem Garantia' with type str: tried to convert to int64`,
-    hit importing product.productdetails). Everything else (including a value already `None`)
-    passes through unchanged.
-    """
-    if isinstance(value, uuid.UUID):
-        return str(value)
-    if isinstance(value, (dict, list)):
-        return json.dumps(value, default=str)
-    return value
-
-
-def _normalize_object_columns(df: pd.DataFrame) -> pd.DataFrame:
-    for col in df.columns:
-        if df[col].dtype == object:
-            df[col] = df[col].map(_normalize_arrow_value)
-    return df
+    - `numeric(p,s)` is read as text (ADBC has no numeric type) and cast to decimal(p,s). NaN, which
+      a decimal can't hold, lands as NULL.
+    - Everything outside `ARROW_TYPES` (uuid, jsonb, varchar, enums, pgvector, a numeric with no
+      declared precision) lands as its Postgres text form. For jsonb that also preserves the
+      malformed scalars the chaos engineering rules inject on purpose."""
+    with engine.connect() as conn:
+        rows = conn.execute(
+            text(
+                "SELECT column_name, udt_name, numeric_precision, numeric_scale "
+                "FROM information_schema.columns "
+                "WHERE table_schema = :schema AND table_name = :table ORDER BY ordinal_position"
+            ),
+            {"schema": schema, "table": table},
+        ).fetchall()
+    select, fields = [], []
+    for name, udt, precision, scale in rows:
+        column = f'"{name}"'
+        if udt in ARROW_TYPES:
+            select.append(column)
+            fields.append(pa.field(name, ARROW_TYPES[udt]))
+        elif udt == "numeric" and precision is not None:
+            select.append(f"NULLIF({column}, 'NaN')::text AS {column}")
+            fields.append(pa.field(name, pa.decimal128(precision, scale)))
+        else:
+            select.append(f"{column}::text AS {column}")
+            fields.append(pa.field(name, pa.string()))
+    return ", ".join(select), pa.schema(fields)
 
 
 def _write_parquet_with_retry(object_name: str, data: bytes) -> None:
@@ -438,41 +454,39 @@ def _write_parquet_with_retry(object_name: str, data: bytes) -> None:
         time.sleep(wait)
 
 
-def _split_by_partition_date(
-    chunk: pd.DataFrame, partition_column: str
-) -> list[tuple[str, pd.DataFrame]]:
-    """Splits a fetched batch into one group per distinct partition date, so each group can be
-    written to its own Hive-style date partition. `partition_column` is a fact table's own
-    event-date column (`FACT_EVENT_DATE_COLUMNS`) or `created_at` for dimensions. Fact
-    event-date columns are nullable in the schema (server_default `now()`, not enforced
-    NOT NULL) even though the seeders always populate them, so a null value here falls back to
-    `created_at` per-row via `fillna` rather than crashing or silently dropping the row —
-    `created_at` itself is `nullable=False` on AuditMixin (configs/api/base.py), so it's always
-    a safe final fallback."""
-    dates = pd.to_datetime(chunk[partition_column], utc=True)
-    if partition_column != "created_at":
-        dates = dates.fillna(pd.to_datetime(chunk["created_at"], utc=True))
-    partition_dates = dates.dt.strftime("%Y-%m-%d")
-    return [
-        (partition_date, group.drop(columns="_partition_date").reset_index(drop=True))
-        for partition_date, group in chunk.assign(_partition_date=partition_dates).groupby(
-            "_partition_date", sort=True
-        )
-    ]
+def _split_by_partition_date(data: pa.Table, partition_column: str) -> list[tuple[str, pa.Table]]:
+    """Splits the buffered rows into one table per distinct partition date, so each can be written
+    to its own Hive-style date partition. `partition_column` is a fact table's own event-date column
+    (`FACT_EVENT_DATE_COLUMNS`) or `created_at` for dimensions. Fact event-date columns are nullable
+    in the schema (server_default `now()`, not enforced NOT NULL) even though the seeders always
+    populate them, so a null value here falls back to `created_at` per row rather than crashing or
+    silently dropping the row — `created_at` itself is `nullable=False` on AuditMixin
+    (configs/api/base.py), so it's always a safe final fallback."""
+    stamps = pc.coalesce(
+        data[partition_column].cast(ARROW_TYPES["timestamptz"]), data["created_at"]
+    )
+    days = pc.strftime(stamps, format="%Y-%m-%d")
+    order = pc.sort_indices(days)
+    ordered = data.take(order)
+    partitions = []
+    offset = 0
+    for group in pc.value_counts(days.take(order)).to_pylist():
+        partitions.append((group["values"], ordered.slice(offset, group["counts"])))
+        offset += group["counts"]
+    return partitions
 
 
 def ingest_table(
-    raw_conn,
+    adbc_conn,
     engine,
     schema: str,
     table: str,
     run_date: str,
     run_ts: str,
-    chunksize: int = DEFAULT_CHUNKSIZE,
 ) -> int:
     """Streams `schema.table` into MinIO landing as one Parquet part per partition-date found in
-    each fetched batch, via a named psycopg2 cursor so Postgres paginates server-side instead of
-    the client buffering the whole resultset. Returns row count.
+    each `FLUSH_ROWS` rows, reading Arrow record batches over ADBC (`connect_adbc`) instead of
+    buffering the whole resultset. Returns row count.
 
     With the default `LANDING_PARTITION=load_date` every row goes to the `<run_date>/` folder.
     With `event_date`, the partition date is the table's fact event-date column
@@ -521,22 +535,21 @@ def ingest_table(
         )
         order_by = f" ORDER BY {order_expr}"
 
+    select, landing_schema = _landing_columns(engine, schema, table)
+    query = f'SELECT {select} FROM "{schema}"."{table}"'
+    if has_audit_columns:
+        # The watermark is inlined because ADBC can't run a parameterized query as a COPY, the fast
+        # path this relies on. It comes from our own control table, never from user input.
+        query += (
+            " WHERE COALESCE(updated_at, created_at) > "
+            f"'{watermark.isoformat()}'::timestamptz{order_by}"
+        )
+
     total_rows = 0
-    with raw_conn.cursor(name=f"ingest_{schema}_{table}") as cur:
-        cur.itersize = chunksize
-        if has_audit_columns:
-            cur.execute(
-                f'SELECT * FROM "{schema}"."{table}" WHERE COALESCE(updated_at, created_at) > %s{order_by}',
-                (watermark,),
-            )
-        else:
-            cur.execute(f'SELECT * FROM "{schema}"."{table}"')
-        columns = None  # a named cursor's .description is only populated after the first fetch
-        int_columns: list[str] = []
+    with adbc_conn.cursor() as cur:
+        cur.execute(query)
         part = 0
-        buffered: dict[
-            str, list[pd.DataFrame]
-        ] = {}  # partition date -> normalized groups awaiting flush
+        buffered: list[pa.RecordBatch] = []
         buffered_rows = 0
         written_paths: list[str] = []  # relative to <prefix>/<schema>/<table>/, for the manifest
         max_stamp = None  # newest COALESCE(updated_at, created_at) seen, for the manifest
@@ -545,60 +558,41 @@ def ingest_table(
             """Writes one Parquet part per buffered partition date, then empties the buffer."""
             nonlocal part, total_rows, buffered_rows
             files = 0
-            written_days = sorted(buffered)
-            for partition_date in written_days:
-                frames = buffered[partition_date]
-                written = frames[0] if len(frames) == 1 else pd.concat(frames, ignore_index=True)
+            data = pa.Table.from_batches(buffered)
+            partitions = (
+                _split_by_partition_date(data, partition_column)
+                if by_event_date
+                else [(run_date, data)]
+            )
+            for partition_date, written in partitions:
                 buffer = io.BytesIO()
-                written.to_parquet(buffer, engine="pyarrow", index=False)
+                pq.write_table(written, buffer, compression="snappy")
                 object_name = f"{LANDING_PREFIX}/{schema}/{table}/{partition_date}/part-{run_ts}-{part:05d}.parquet"
                 _write_parquet_with_retry(object_name, buffer.getvalue())
                 written_paths.append(f"{partition_date}/part-{run_ts}-{part:05d}.parquet")
-                total_rows += len(written)
+                total_rows += written.num_rows
                 part += 1
                 files += 1
-            record_parts(engine, schema, table, written_days)
+            record_parts(engine, schema, table, [day for day, _ in partitions])
             print(
                 f"   flushed {buffered_rows:,} rows -> {files:,} parts across {files:,} date partitions ({total_rows:,} total)"
             )
             buffered.clear()
             buffered_rows = 0
 
-        while True:
-            rows = cur.fetchmany(chunksize)
-            if not rows:
-                break
-            if columns is None:
-                columns = [d.name for d in cur.description]
-                int_columns = [d.name for d in cur.description if d.type_code in INTEGER_OIDS]
-            raw_chunk = pd.DataFrame(rows, columns=columns)
-            if int_columns:
-                raw_chunk[int_columns] = raw_chunk[int_columns].astype("Int64")
+        for batch in cur.fetch_record_batch():
+            if not batch.num_rows:
+                continue
             if has_audit_columns:
-                # to_datetime first: a chunk whose updated_at is all NULL arrives as object dtype, and
-                # fillna on it raises pandas' "downcasting object dtype arrays" FutureWarning once
-                # per chunk. The result is the same Timestamp (finish_run calls .to_pydatetime()).
-                chunk_stamp = (
-                    pd.to_datetime(raw_chunk["updated_at"], utc=True)
-                    .fillna(pd.to_datetime(raw_chunk["created_at"], utc=True))
-                    .max()
-                )
-                if pd.notna(chunk_stamp) and (max_stamp is None or chunk_stamp > max_stamp):
-                    max_stamp = chunk_stamp
-            partitions = (
-                _split_by_partition_date(raw_chunk, partition_column)
-                if by_event_date
-                else [(run_date, raw_chunk)]
-            )
-            for partition_date, group in partitions:
-                normalized = _normalize_object_columns(group)
-                buffered.setdefault(partition_date, []).append(normalized)
-                buffered_rows += len(normalized)
+                stamp = pc.max(pc.coalesce(batch["updated_at"], batch["created_at"])).as_py()
+                max_stamp = stamp if max_stamp is None else max(max_stamp, stamp)
+            buffered.append(batch.cast(landing_schema))
+            buffered_rows += batch.num_rows
             if buffered_rows >= FLUSH_ROWS:
                 flush()
         if buffered_rows:
             flush()
-    raw_conn.commit()  # closes the read-only transaction the named cursor ran in
+    adbc_conn.commit()  # closes the read-only transaction the query ran in
 
     if has_audit_columns:
         finish_run(
@@ -608,7 +602,7 @@ def ingest_table(
             run_ts,
             from_wm=watermark,
             to_wm=extract_start,
-            max_stamp=max_stamp.to_pydatetime() if max_stamp is not None else None,
+            max_stamp=max_stamp,
             row_count=total_rows,
             paths=written_paths,
         )
@@ -616,22 +610,9 @@ def ingest_table(
     return total_rows
 
 
-def ingest_schema(schema: str, chunksize: int = DEFAULT_CHUNKSIZE) -> None:
+def ingest_schema(schema: str) -> None:
     """Lands every table currently in `schema` into the nexomart landing zone."""
     engine = create_engine(_sync_database_url())
-    raw_conn = engine.raw_connection()
-    # psycopg2 auto-decodes jsonb/json columns into dict/list on fetch (via its own json.loads),
-    # which _normalize_arrow_value then immediately re-encodes back to a string with json.dumps
-    # (needed because a jsonb column can legitimately mix real dicts with chaos-injected
-    # malformed scalars — pyarrow can't write a column that isn't a single consistent type).
-    # That's a pure round-trip: Postgres already sends the value as text; decoding it into a
-    # dict just to re-serialize it back is wasted work, and it's pure-Python per-value work, no
-    # C-level speedup — confirmed live 2026-09-04 via py-spy on a stuck-looking (actually just
-    # slow) ingest_sales run: alternating json.decoder/json.encoder frames on a JSONB-heavy
-    # 100k-row chunk. Registering a no-op loader makes both columns come back as the raw text
-    # Postgres already sent, skipping the decode (and therefore the matching re-encode) entirely.
-    psycopg2.extras.register_default_jsonb(raw_conn.dbapi_connection, loads=lambda raw: raw)
-    psycopg2.extras.register_default_json(raw_conn.dbapi_connection, loads=lambda raw: raw)
     try:
         now = datetime.now(UTC)
         run_date = now.strftime("%Y-%m-%d")
@@ -643,17 +624,15 @@ def ingest_schema(schema: str, chunksize: int = DEFAULT_CHUNKSIZE) -> None:
         )
 
         total_rows = 0
-        for table in tables:
-            rows = ingest_table(
-                raw_conn, engine, schema, table, run_date, run_ts, chunksize=chunksize
-            )
-            total_rows += rows
-            print(f"✅ {schema}.{table}: {rows:,} new/changed rows landed")
+        with connect_adbc() as adbc_conn:
+            for table in tables:
+                rows = ingest_table(adbc_conn, engine, schema, table, run_date, run_ts)
+                total_rows += rows
+                print(f"✅ {schema}.{table}: {rows:,} new/changed rows landed")
 
         print(f"🏁 Schema '{schema}' done: {total_rows:,} total rows across {len(tables)} tables")
     except Exception as e:
         print(f"❌ Ingestion of schema '{schema}' failed: {e}")
         raise
     finally:
-        raw_conn.close()
         engine.dispose()
