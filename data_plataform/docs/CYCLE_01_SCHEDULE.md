@@ -50,9 +50,9 @@ The company runs on a mature PostgreSQL OLTP database, but faces a classic probl
 - Spark must read from PostgreSQL (OLTP) and write to Delta Lake (OLAP) through Bronze/Silver/Gold layers
 - Processing must support Structured Streaming for near-real-time scenarios
 
-#### FR-05: Query Federation
-- Analysts must query data via standard SQL using Apache Trino
-- Trino must federate data across Delta Lake (MinIO/Hive Metastore), PostgreSQL, and future sources
+#### FR-05: SQL Access and BI
+- Analysts must query data via standard SQL using Spark SQL
+- Power BI must read the Gold layer (Delta Lake) directly through the Spark Thrift Server, with no copy in PostgreSQL
 - Analytical queries must return results in under 10s for volumes of 50M records
 
 #### FR-06: Data Quality and Chaos Engineering
@@ -95,8 +95,8 @@ The company runs on a mature PostgreSQL OLTP database, but faces a classic probl
 │              ANALYTICAL STORAGE                             │
 │     Delta Lake + Hive Metastore (catalog) + MinIO (S3)     │
 ├──────────────────────────────────────────────────────────┤
-│                QUERY FEDERATION                              │
-│                     Apache Trino                            │
+│                     SQL ACCESS & BI                      │
+│  Spark SQL / Spark Thrift Server (JDBC/ODBC) → Power BI  │
 └──────────────────────────────────────────────────────────┘
 ```
 
@@ -137,7 +137,7 @@ The company runs on a mature PostgreSQL OLTP database, but faces a classic probl
 ```
 
 **Required points:**
-- Show the `data_platform_architecture.png` diagram (stack overview)
+- Show the `data_platform_pipeline.png` diagram (stack overview)
 - Show `business_db.png` (NexoMart's OLTP schema)
 - Briefly demo the terminal with Docker Compose spinning up to prove it works
 - Channel positioning line: *"This channel is for data engineers who want to build a modern, open-source, production-like platform from scratch, without depending on proprietary cloud."*
@@ -444,7 +444,7 @@ PostgreSQL has features that justify dedicated coverage because they're real dif
 | Task | Artifacts | Status |
 |---|---|---|
 | Complete OLTP schema | `business_db.sql`, `business_db.png` | Done |
-| Architecture diagram | `data_platform_architecture.png` | Done |
+| Architecture diagram | `data_platform_pipeline.png` | Done |
 | SQLAlchemy models (7 domains) | `dbapi/api/models/` | Done |
 | AuditMixin and Base | `dbapi/api/config/base.py` | Done |
 | Docker Compose configuration (all services) | `docker-compose.yml` per service | Done |

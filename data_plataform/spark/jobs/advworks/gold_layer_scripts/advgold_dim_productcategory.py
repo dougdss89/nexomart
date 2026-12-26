@@ -43,7 +43,7 @@ def write_gold_delta(spark, dataframe, schema: str, table_name: str):
     full_table = f"spark_catalog.{schema}.{table_name}"
 
     # Overwrite creates a new Delta version (instead of delete+recreate at version 0),
-    # which ensures Trino reads fresh file references rather than stale cache from v0.
+    # which keeps readers on fresh file references rather than stale cache from v0.
     (
         dataframe.write.format("delta")
         .option("path", table_path)

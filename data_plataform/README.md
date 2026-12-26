@@ -1,6 +1,6 @@
 # NexoMart
 
-Open-source data platform built from scratch around **NexoMart**, a fictional multi-channel Brazilian marketplace. The goal is to separate the transactional layer (OLTP) from the analytical layer (OLAP) without depending on any proprietary cloud, and to practice the full data engineering lifecycle: synthetic data with controlled chaos, orchestration, incremental ingestion, a Delta Lake medallion, SQL federation, and data contracts.
+Open-source data platform built from scratch around **NexoMart**, a fictional multi-channel Brazilian marketplace. The goal is to separate the transactional layer (OLTP) from the analytical layer (OLAP) without depending on any proprietary cloud, and to practice the full data engineering lifecycle: synthetic data with controlled chaos, orchestration, incremental ingestion, a Delta Lake medallion, and data contracts.
 
 Everything runs locally in Docker. Every analytical table is **Delta Lake**; the catalog is the **Hive Metastore**.
 
@@ -30,11 +30,11 @@ Everything runs locally in Docker. Every analytical table is **Delta Lake**; the
 │                  CATALOG & METASTORE                         │
 │           Hive Metastore 4.0 (PostgreSQL backend)            │
 ├──────────────────────────────────────────────────────────────┤
-│                   QUERY FEDERATION                           │
-│          Apache Trino (delta_lake + postgres catalogs)       │
+│                  SQL ACCESS & BI (planned)                   │
+│    Spark SQL / Spark Thrift Server (JDBC/ODBC) → Power BI    │
 ├──────────────────────────────────────────────────────────────┤
 │                 ANALYTICAL TRANSFORMATIONS                   │
-│                 dbt-trino 1.10 / dbt-core 1.11               │
+│          dbt-core + dbt-spark (planned, Gold marts)          │
 └──────────────────────────────────────────────────────────────┘
 ```
 
@@ -53,19 +53,18 @@ PostgreSQL (OLTP, nexomart_db)
       ▼
  Gold     (Delta Lake, dimensional model: dims + facts)
       ▼
- Trino ──► dbt (marts) ──► Postgres serving DB (golddw) ──► BI
+ Spark Thrift Server (JDBC/ODBC, planned) ──► Power BI
 ```
 
 **Format per layer:**
 
-| Layer | Format | Spark location | Trino catalog |
-|-------|--------|----------------|---------------|
-| Landing | Raw Parquet | `s3a://landing/` | — |
-| Quarantine | Parquet (`payload` column) | `s3a://quarantine/` | — |
-| Bronze | Delta Lake | `spark_catalog.nexomart_bronze.<schema>_<table>` | `nexomart` |
-| Silver | Delta Lake | `spark_catalog.nexomart_silver.<schema>_<table>` | `nexomart` |
-| Gold | Delta Lake | `spark_catalog.nexomart_gold.<schema>_<table>` | `nexomart` |
-| Serving (BI) | Postgres | `golddw` database | `postgres` |
+| Layer | Format | Spark location |
+|-------|--------|----------------|
+| Landing | Raw Parquet | `s3a://landing/` |
+| Quarantine | Parquet (`payload` column) | `s3a://quarantine/` |
+| Bronze | Delta Lake | `spark_catalog.nexomart_bronze.<schema>_<table>` |
+| Silver | Delta Lake | `spark_catalog.nexomart_silver.<schema>_<table>` |
+| Gold | Delta Lake | `spark_catalog.nexomart_gold.<schema>_<table>` |
 
 Layer status: Landing done, Bronze/Silver in progress, Gold planned (see roadmap).
 
@@ -88,22 +87,18 @@ qualified_table_name("nexomart", "silver", "person", "customer")
 resolved_table_name("nexomart", "silver", "person", "customer")
 ```
 
-### Trino
+### SQL access and BI
 
-| Catalog | Connector | Use |
-|---------|-----------|-----|
-| `nexomart` | `delta_lake` + HMS | NexoMart Bronze / Silver / Gold (the project's read path) |
-| `nexo` | `delta_lake` + HMS | Platform-level catalog, default target of dbt |
-| `postgres` | `postgresql` | Serving layer for BI (`golddw`) |
+Bronze, Silver and Gold are read with Spark SQL. For external tools the path is the **Spark Thrift Server**, which ships in the Spark image and exposes the same Hive Metastore databases over JDBC/ODBC (port 10000). Power BI connects to it with its Spark connector and reads Gold directly, so there is no serving copy in Postgres.
 
 ```sql
-SHOW SCHEMAS IN nexomart;
-SELECT * FROM nexomart.nexomart_silver.person_customer LIMIT 10;
+SHOW TABLES IN nexomart_gold;
+SELECT * FROM nexomart_silver.person_customer LIMIT 10;
 ```
 
-Schema names are the Hive databases, so Trino sees `nexomart_<layer>` as the schema.
+The Thrift Server is a long-running Spark application: it holds its executors while it is up. Cap it with `spark.cores.max` and start it only when BI needs it. It is not part of `make up` yet (see roadmap).
 
-> **Legacy:** `iceberglake` and `minio` Trino catalogs, the `iceberglake` Spark catalog and the Iceberg runtime JAR still exist from the old AdventureWorks (`advworks`) pipeline. They are **not used** by NexoMart and are scheduled for removal (see roadmap).
+> **Legacy:** the `iceberglake` Spark catalog and the Iceberg runtime JAR still exist from the old AdventureWorks (`advworks`) pipeline. They are **not used** by NexoMart and are scheduled for removal (see roadmap).
 
 ---
 
@@ -155,17 +150,14 @@ nexomart/
 ├── tests/
 │   ├── contracts/          # Contract vs Pydantic vs SQLAlchemy vs live DB drift tests
 │   └── seeder/             # Seeder and quarantine tests
-├── dbt/                    # dbt-trino project (Gold marts)
+├── dbt/                    # dbt project (Gold marts, no models yet)
 ├── postgres/               # PostgreSQL 16 + init scripts
 ├── minio/                  # S3-compatible object storage + bucket provisioning
 ├── hive/                   # Hive Metastore 4.0 (PostgreSQL backend)
-├── trino/
-│   └── catalog/            # nexomart, nexo, postgres (+ legacy iceberglake, minio)
 ├── configs/
 │   ├── secrets.env         # Credentials (not committed; mirrored in secrets.env.example)
 │   ├── seeders/            # Per-run volume and chaos ranges (single source of truth)
-│   ├── postgresql/         # GUC tuning notes + partitioning migrations
-│   └── profiles.yml        # dbt profile (Trino)
+│   └── postgresql/         # GUC tuning notes + partitioning migrations
 ├── scripts/                # lint, bind-mount staging, Windows disk-mount / maintenance tasks
 ├── docs/                   # Design notes, postmortems, guides
 └── Makefile                # Stack operation commands
@@ -209,16 +201,16 @@ make up          # brings everything up (creates containers)
 make down        # stops AND REMOVES all containers in the stack
 make stop        # just STOPS containers (no removal) — faster to resume
 make start       # restarts containers stopped with `make stop` (no recreation)
-make start-dev   # only the essentials: postgres, minio, hive, airflow (no spark/trino/dbapi)
+make start-dev   # only the essentials: postgres, minio, hive, airflow (no spark/dbapi)
 make start WORKERS=3         # same as start, but scales spark-worker to 3 replicas
 make scale-spark WORKERS=3   # scale spark-worker up/down without touching anything else
 make ps          # lists running containers with status and ports
-make logs s=trino-coordinator   # tail logs for one container
+make logs s=spark-master        # tail logs for one container
 make restart s=spark-master     # restart one container
 make clean       # ⚠️  removes containers AND volumes (destroys data)
 ```
 
-`make down` removes containers, but it **does not** delete data. Postgres, `dockervol` and the Spark caches live in Docker volumes, and MinIO data lives on a dedicated disk bind-mounted at `MINIO_DATA_DIR` (see Known Issues #7 and #8). These are only removed with an explicit `-v`/`--volumes` flag, which only `clean` uses (intentionally destructive). Use `make down`/`make up` after editing a `docker-compose.yml`; use `make stop`/`make start` for day-to-day pauses.
+`make down` removes containers, but it **does not** delete data. Postgres, `dockervol` and the Spark caches live in Docker volumes, and MinIO data lives on a dedicated disk bind-mounted at `MINIO_DATA_DIR` (see Known Issues #6 and #7). These are only removed with an explicit `-v`/`--volumes` flag, which only `clean` uses (intentionally destructive). Use `make down`/`make up` after editing a `docker-compose.yml`; use `make stop`/`make start` for day-to-day pauses.
 
 `spark-worker` is sized at 4 cores / 8GB per replica (`SPARK_WORKER_CORES`/`SPARK_WORKER_MEMORY`/`SPARK_WORKER_MEM_LIMIT` in `configs/secrets.env`) so it can scale to 3 replicas (12 cores / 24GB) without starving the rest of the stack. `WORKERS` defaults to `1`; scale out for heavy jobs, then back down (`make scale-spark WORKERS=1`). Both scale targets use `up -d --scale`, so they are safe to call at any time.
 
@@ -229,7 +221,6 @@ make up-postgres
 make up-minio
 make up-hive
 make up-spark
-make up-trino
 make up-airflow
 make up-dbapi
 ```
@@ -269,7 +260,6 @@ Buckets are provisioned automatically by the `minio-init` one-shot container (`m
 | Spark Master UI | http://localhost:9090 | — |
 | Spark History Server | http://localhost:18080 | — |
 | DataFlint (live, during a job) | http://localhost:4040/dataflint | — |
-| Trino UI | http://localhost:8070 | — |
 | Airflow UI | http://localhost:8181 | per `secrets.env` |
 | dbapi (FastAPI) | http://localhost:8001 | — |
 | dbapi Docs | http://localhost:8001/docs | — |
@@ -375,7 +365,7 @@ Credentials and endpoints come from `configs/secrets.env`. Nothing is hardcoded 
 
 ### dbt
 
-The dbt project lives in `dbt/` and uses the profile in `configs/profiles.yml` (Trino, catalog `nexo`, schema `gold`). Models are not written yet. Marts that serve BI override `database: postgres` to materialize in the `golddw` serving database via cross-catalog CTAS.
+The dbt project lives in `dbt/`. Models are not written yet. dbt is reserved for the Gold marts; the `dbt-spark` adapter and its profile (pointing at the Spark Thrift Server) will be added with the first mart.
 
 ### PostgreSQL tuning, partitioning and retention
 
@@ -406,27 +396,7 @@ Check: `SELECT * FROM "VERSION"` returns one row and `\dt` lists `TXNS`/`HIVE_LO
 
 ---
 
-### 2. Trino: `HIVE_CANNOT_OPEN_SPLIT` after recreating a Delta table
-
-**Symptom:** `SELECT *` fails with `Error opening Hive split`; `SELECT count(*)` works.
-
-**Cause:** Trino caches `_delta_log/00000000000000000000.json`. If a table is dropped and recreated at the same path, the Delta log restarts at version 0 but Trino serves the old cached content.
-
-**Fix:**
-
-```bash
-# Without restart:
-docker exec trino-coordinator trino \
-  --execute "CALL nexomart.system.flush_metadata_cache(schema_name => 'nexomart_silver', table_name => '<table>')" \
-  --server http://localhost:8080 --user admin
-
-# Or restart Trino:
-docker restart trino-coordinator trino-trino-worker-1
-```
-
----
-
-### 3. Hive Metastore 4.0: Thrift timeout on `createTable`
+### 2. Hive Metastore 4.0: Thrift timeout on `createTable`
 
 **Symptom:** `RetryingMetaStoreClient: MetaStoreClient lost connection. createTable` with `TTransportException: Read timed out`.
 
@@ -452,7 +422,7 @@ ORDER BY duration DESC;"
 
 ---
 
-### 4. WSL2: stale bind mount after `docker restart`
+### 3. WSL2: stale bind mount after `docker restart`
 
 **Symptom:** `docker restart <container>` fails with `OCI runtime create failed ... error mounting "/run/desktop/mnt/host/wsl/docker-desktop-bind-mounts/..."`. It can also show up as `flags: 0x1000: no such file or directory` on a fresh `up` after a Docker Desktop/WSL2 restart.
 
@@ -469,7 +439,7 @@ If the stale mount is on a named volume, remove the containers using it, `docker
 
 ---
 
-### 5. Airflow worker with an empty `SQL_ALCHEMY_CONN`
+### 4. Airflow worker with an empty `SQL_ALCHEMY_CONN`
 
 **Symptom:** `airflow_worker` crashes with `FATAL: role "astro" does not exist`; `${POSTGRES_USER}`-style variables are not expanded.
 
@@ -481,7 +451,7 @@ make up-airflow
 
 ---
 
-### 6. MinIO unreachable on `localhost:9000`/`:9001` while the container is healthy
+### 5. MinIO unreachable on `localhost:9000`/`:9001` while the container is healthy
 
 **Symptom:** `docker ps` shows MinIO `Up (healthy)` but `curl localhost:9000` times out. `docker inspect` shows empty `NetworkSettings.Ports`.
 
@@ -495,7 +465,7 @@ docker compose --env-file configs/secrets.env -f minio/docker-compose.yml up -d 
 
 ---
 
-### 7. MinIO starts empty because the data disk was not mounted
+### 6. MinIO starts empty because the data disk was not mounted
 
 **Symptom:** MinIO is healthy but buckets are empty or recreated by `minio-init`, and jobs find no data.
 
@@ -519,7 +489,7 @@ docker exec minio ls /data
 
 ---
 
-### 8. Late-attached disks fail to mount: `bind-mounts/<distro>/<hash> ... no such file or directory`
+### 7. Late-attached disks fail to mount: `bind-mounts/<distro>/<hash> ... no such file or directory`
 
 **Symptom:** the disk *is* mounted, but starting any container that uses a volume on `minio-f` or `postgres-ssd` fails with `failed to mount local volume ... flags: 0x1000: no such file or directory`.
 
@@ -532,21 +502,6 @@ make stage        # idempotent: stage-minio-f + stage-postgres
 ```
 
 This runs automatically as a prerequisite of `make init` (every `make up` / `make up-*`) and of `make start`. Implementation: `scripts/stage-minio-f.sh`.
-
----
-
-### 9. dbt: `__dbt_tmp` / `__dbt_backup` leftovers in MinIO
-
-**Cause:** `materialized='table'` with dbt-trino uses an atomic rename; intermediate failures leave orphaned paths in S3.
-
-**Cleanup:**
-
-```bash
-docker exec trino-coordinator trino --server http://localhost:8080 --user admin \
-  --execute "DROP TABLE IF EXISTS nexo.gold.<model>__dbt_backup"
-```
-
-**Prevention:** use `materialized='view'` for marts that are direct projections.
 
 ---
 
@@ -567,7 +522,7 @@ docker exec trino-coordinator trino --server http://localhost:8080 --user admin 
 ### Service dependency order
 
 ```
-postgres → minio → hive-metastore → spark → trino → airflow → dbapi
+postgres → minio → hive-metastore → spark → airflow → dbapi
 ```
 
 ### Checking Hive Metastore health
@@ -585,16 +540,11 @@ docker exec -i pgprojeto psql -U admin -d metastore -c \
 docker exec pgprojeto psql -U admin -d metastore -c 'SELECT * FROM "VERSION";'
 ```
 
-### Checking tables in Trino
+### Checking tables in Spark SQL
 
 ```bash
-docker exec trino-coordinator trino \
-  --execute "SHOW SCHEMAS IN nexomart" \
-  --server http://localhost:8080 --user admin
-
-docker exec trino-coordinator trino \
-  --execute "SHOW TABLES IN nexomart.nexomart_silver" \
-  --server http://localhost:8080 --user admin
+docker exec spark-driver /opt/spark/bin/spark-sql --master "local[2]" --driver-memory 1g \
+  -e "SHOW TABLES IN nexomart_silver"
 ```
 
 ---
@@ -685,8 +635,8 @@ The anomalies are intentional and documented so the Silver layer can detect and 
 | Processing | Apache Spark | 4.1.1 |
 | Table Format (all layers) | Delta Lake | 4.1.0 |
 | Metastore | Hive Metastore | 4.0.0 |
-| SQL Federation | Apache Trino | 482 |
-| Transformations | dbt-core / dbt-trino | 1.11 / 1.10 |
+| SQL endpoint for BI (planned) | Spark Thrift Server | 4.1.1 |
+| Transformations (planned) | dbt-core + dbt-spark | — |
 | Spark Observability | DataFlint | 0.9.9 |
 | Package / env manager | uv | — |
 | CI | GitHub Actions | — |
@@ -699,7 +649,7 @@ Release numbers are a working plan, not git tags. Check items off as they land.
 
 ### Shipped
 
-- [x] **v0.1 — Platform foundation:** Docker stack (Postgres, MinIO, Hive Metastore, Spark, Trino, Airflow, dbapi) on a shared network, `make` targets, secrets-driven config with zero hardcoded endpoints
+- [x] **v0.1 — Platform foundation:** Docker stack (Postgres, MinIO, Hive Metastore, Spark, Airflow, dbapi) on a shared network, `make` targets, secrets-driven config with zero hardcoded endpoints
 - [x] **v0.2 — Synthetic OLTP:** 7 domains, 31 tables, 3-layer dbapi, seeders with dynamic volume ranges and 5-10% chaos engineering, documented anomaly catalog
 - [x] **v0.3 — Orchestration and landing zone:** seeder, mutator, ingestion and streaming DAGs; watermark-based incremental ingestion to `s3a://landing/`; dimension history spread 2020→now; quarantine bucket
 - [x] **v0.4 — Data safety and tuning:** Postgres GUC tuning, partitioning, 45-day retention, nightly VHD compaction, disk-mount guards, bind-mount staging
@@ -721,12 +671,12 @@ Release numbers are a working plan, not git tags. Check items off as they land.
   - [ ] Silver contracts promoted from intent to enforced
 - [ ] **v0.9 — Gold and dbt**
   - [ ] Dimensions and facts from the bus matrix
-  - [ ] dbt models and tests on `nexomart` / `nexo` catalogs
-  - [ ] Serving layer in Postgres `golddw` for BI
+  - [ ] dbt models and tests on `nexomart_gold`, with the dbt-spark adapter
+  - [ ] `spark-thriftserver` service (port 10000, capped cores) as the SQL endpoint for BI
   - [ ] Gold contracts enforced
-  - [ ] Decide the post-Gold path: Trino → Postgres → Power BI, or Power BI direct on Gold
+  - [ ] Power BI connected directly to Gold through the Spark Thrift Server (no Postgres serving copy)
 - [ ] **v0.10 — Cleanup and hardening**
-  - [ ] Remove legacy Iceberg: `iceberglake`/`minio` Trino catalogs, Iceberg JAR and catalog in `spark-defaults.conf.template`, `iceberg` bucket, `common/iceberg.py`
+  - [ ] Remove legacy Iceberg: Iceberg JAR and catalog in `spark-defaults.conf.template`, `iceberg` bucket, `common/iceberg.py`
   - [ ] Remove or archive the `advworks` DAGs and Spark jobs
   - [ ] Apply Postgres partitioning durably (re-check `pg_class.relkind` after any `create_tables.py` run)
   - [ ] Point the git remote at the renamed `nexomart` repo and update CI paths (`cd data_plataform` in workflows)
