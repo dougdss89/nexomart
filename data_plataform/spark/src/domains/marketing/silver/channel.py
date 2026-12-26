@@ -6,6 +6,7 @@ from spark.src.common.table_validator import NoduplicateMergeKeysValidator
 from spark.src.common.transformer import CompositeTransformer, LoggingTransformer
 from spark.src.common.writer import DeltaMergeHistory, LoggingWriter
 from spark.src.transformers.audit import AuditTransformer
+from spark.src.transformers.cleanstringcolumns import CleanStringsTransformer
 from spark.src.transformers.fillnullvalues import FillNullValues
 from spark.src.transformers.keeplatestkey import KeepLatestTransformer
 from spark.src.transformers.tolower import NormalizeString
@@ -20,11 +21,17 @@ def ingestion_channel_silver(spark: SparkSession) -> dict:
     writer = LoggingWriter(
         DeltaMergeHistory(
             merge_keys=["channel_id"],
-            track_columns=["channel_name", "platform_name"],
+            track_columns=[
+                "channel_name",
+                "platform_name",
+            ],
             validator=validator,
             effective_column="upated_at",
             schema_evolution=True,
-            cluster_by=["channel_id", "channel_name"],
+            cluster_by=[
+                "channel_id",
+                "channel_name",
+            ],
             spark_conf={
                 "spark.databricks.delta.optimizeWrite.enabled": "true",
                 "spark.databricks.delta.autoCompact.enabled": "true",
@@ -36,9 +43,13 @@ def ingestion_channel_silver(spark: SparkSession) -> dict:
     transform = CompositeTransformer(
         [
             LoggingTransformer(KeepLatestTransformer(["channel_id"])),
-            LoggingTransformer(FillNullValues(["channel_name", "channel_group"])),
             LoggingTransformer(
-                NormalizeString(
+                FillNullValues(
+                    ["channel_name", "channel_group"],
+                )
+            ),
+            LoggingTransformer(
+                CleanStringsTransformer(
                     [
                         "channel_name",
                         "channel_group",
@@ -58,7 +69,11 @@ def ingestion_channel_silver(spark: SparkSession) -> dict:
     )
 
     df = transform.transform(
-        reader.read(spark, schema="marketing", table="channel"),
+        reader.read(
+            spark,
+            schema="marketing",
+            table="channel",
+        ),
     )
 
     return writer.write(

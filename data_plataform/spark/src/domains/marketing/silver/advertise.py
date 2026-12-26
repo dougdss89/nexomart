@@ -7,10 +7,11 @@ from spark.src.common.transformer import CompositeTransformer, LoggingTransforme
 from spark.src.common.writer import DeltaMergeWriter, LoggingWriter
 from spark.src.domains.marketing.silver.schemas import MARKETING_CREATIVE_SCHEMA
 from spark.src.transformers.audit import AuditTransformer
+from spark.src.transformers.cleanstringcolumns import CleanStringsTransformer
+from spark.src.transformers.fillnullvalues import FillNullValues
 from spark.src.transformers.flatten import FlattenTransformer
 from spark.src.transformers.keeplatestkey import KeepLatestTransformer
 from spark.src.transformers.parseJson import ParseJsonTransformer
-from spark.src.transformers.tolower import NormalizeString
 from spark.src.transformers.totimestamp import NormalizeToTimestamp
 
 
@@ -48,11 +49,21 @@ def ingestion_advertise_silver(spark: SparkSession) -> dict:
             LoggingTransformer(KeepLatestTransformer(["ad_id", "ad_group_id"])),
             LoggingTransformer(
                 ParseJsonTransformer(
-                    ["creative_data"], schemas={"creative_data": MARKETING_CREATIVE_SCHEMA}
+                    ["creative_data"],
+                    schemas={"creative_data": MARKETING_CREATIVE_SCHEMA},
                 )
             ),
             LoggingTransformer(FlattenTransformer(["creative_data"])),
-            LoggingTransformer(NormalizeString(["ad_status", "media_type"])),
+            LoggingTransformer(
+                CleanStringsTransformer(
+                    ["ad_status", "media_type"],
+                )
+            ),
+            LoggingTransformer(
+                FillNullValues(
+                    ["ad_status", "media_type"],
+                )
+            ),
             LoggingTransformer(
                 NormalizeToTimestamp(
                     [
@@ -73,4 +84,10 @@ def ingestion_advertise_silver(spark: SparkSession) -> dict:
         )
     )
 
-    return writer.write(spark, df, schema="marketing", layer="silver", table="advertise")
+    return writer.write(
+        spark,
+        df,
+        schema="marketing",
+        layer="silver",
+        table="advertise",
+    )

@@ -41,25 +41,35 @@ def ingestion_dailyperformance_silver(spark: SparkSession) -> dict:
             LoggingTransformer(KeepLatestTransformer(["performance_id"])),
             LoggingTransformer(
                 ParseJsonTransformer(
-                    ["metrics"], schemas={"metrics": MARKETING_DAILYPERFORMANCE_SCHEMA}
+                    ["metrics"],
+                    schemas={"metrics": MARKETING_DAILYPERFORMANCE_SCHEMA},
                 )
             ),
             LoggingTransformer(FlattenTransformer(["metrics"])),
-            
-            LoggingTransformer(NormalizeToTimestamp(["created_at",
-                                                     "updated_at",])),
-            
-            LoggingTransformer(AuditTransformer(layer= "silver"))
+            LoggingTransformer(
+                NormalizeToTimestamp(
+                    [
+                        "created_at",
+                        "updated_at",
+                    ]
+                )
+            ),
+            LoggingTransformer(AuditTransformer(layer="silver")),
         ]
     )
 
+    df = transform.transform(
+        reader.read(
+            spark,
+            schema="marketing",
+            table="dailyperformance",
+        )
+    )
 
-    df = transform.transform(reader.read(spark,
-                                        schema= "marketing",
-                                        table= "dailyperformance"))
-    
-    return writer.write(spark,
-                        df,
-                        layer= "silver",
-                        schema= "marketing",
-                        table= "dailyperformance")
+    return writer.write(
+        spark,
+        df,
+        layer="silver",
+        schema="marketing",
+        table="dailyperformance",
+    )
