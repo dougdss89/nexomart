@@ -6,7 +6,7 @@ Data contracts for the `nexomart` pipeline, one per stage of the flow:
 api_contract/     ->  API payload contract (dbapi, FastAPI/Pydantic)
 raw_contract/     ->  landing zone contract (MinIO, parquet, schema-on-read)
 silver_contract/  ->  cleaned/conformed layer contract (Delta/Iceberg)
-gold_contract/    ->  business layer contract (dimensional, consumed by BI/Trino)
+gold_contract/    ->  business layer contract (dimensional, consumed by BI/Spark SQL)
 ```
 
 Each stage has one subfolder per schema (`person/`, `sales/`, `product/`, `purchasing/`, etc. —
@@ -24,7 +24,7 @@ the same 7 domains from `CLAUDE.md`), and inside it one `.yml` per table.
    - **silver**: how we expect it to look after cleaning/typing (not yet implemented in
      `spark/jobs/nexomart/silver/person/` — the contract here documents the INTENT before the job
      exists, which is one of the advantages of writing the contract first).
-   - **gold**: the final dimensional shape, consumed by Trino/BI.
+   - **gold**: the final dimensional shape, consumed by BI/Spark SQL.
 
 ## Why YAML and not just the database schema
 

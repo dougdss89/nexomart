@@ -72,7 +72,7 @@ check-minio-disk: ## Fails if the MinIO data disk is not mounted in WSL2
 	@mountpoint -q $(MINIO_DATA_MOUNT) || { \
 	  echo "ERROR: $(MINIO_DATA_MOUNT) is not mounted, so MinIO would start with empty storage."; \
 	  echo "Run scripts/windows/mount-minio-f.ps1 from Windows (administrator PowerShell) and retry."; \
-	  echo "See README.md, Known Issues #9, if the container already started on the empty directory."; \
+	  echo "See README.md, Known Issues #6, if the container already started on the empty directory."; \
 	  exit 1; }
 
 # ── MinIO bind-mount staging (self-heal) ──────────────────────────────────────────
@@ -80,7 +80,7 @@ check-minio-disk: ## Fails if the MinIO data disk is not mounted in WSL2
 # after a remount, so every minio-f-backed volume fails to mount until the staging
 # re-exports are rebuilt. scripts/stage-minio-f.sh rebuilds them deterministically
 # (hash = sha256 of the source path). Idempotent; runs as root via WSL interop.
-# See README.md, Known Issues #9.
+# See README.md, Known Issues #7.
 .PHONY: stage-minio-f
 stage-minio-f: check-minio-disk ## Recria o staging de bind-mount do Docker Desktop p/ os volumes do disco minio-f
 	@wsl.exe -d $(WSL_DISTRO) -u root -- bash $(CURDIR)/scripts/stage-minio-f.sh $(F_BIND_SRCS)
@@ -111,10 +111,10 @@ stage: stage-minio-f stage-postgres ## Recria o staging de bind-mount dos dois d
 # ── Stack completa ───────────────────────────────────────────────────────────────
 .PHONY: up
 up: check-minio-disk check-postgres-disk init generate-confs build ## Sobe toda a stack em ordem de dependência (generate-confs antes do build)
-	@echo "▶  [1/7] PostgreSQL..."
+	@echo "▶  [1/6] PostgreSQL..."
 	$(COMPOSE) -f postgres/docker-compose.yml up -d --wait
 
-	@echo "▶  [2/7] MinIO (+ provisionamento de buckets via minio-init)..."
+	@echo "▶  [2/6] MinIO (+ provisionamento de buckets via minio-init)..."
 	@# `--wait` no arquivo inteiro quebraria aqui: minio-init é um job one-shot que
 	@# termina (exit 0) de propósito, e o `--wait` do Compose trata qualquer container
 	@# parado como falha, mesmo com exit code 0. Por isso esperamos só o "minio" (via
@@ -123,19 +123,16 @@ up: check-minio-disk check-postgres-disk init generate-confs build ## Sobe toda 
 	$(COMPOSE) -f minio/docker-compose.yml up -d --wait minio
 	$(COMPOSE) -f minio/docker-compose.yml up minio-init
 
-	@echo "▶  [3/7] Hive Metastore..."
+	@echo "▶  [3/6] Hive Metastore..."
 	$(COMPOSE) -f hive/docker-compose.yml up -d
 
-	@echo "▶  [4/7] Spark (aguardando master healthy)..."
+	@echo "▶  [4/6] Spark (aguardando master healthy)..."
 	$(COMPOSE) -f spark/docker-compose.yml up -d --wait
 
-	@echo "▶  [5/7] Trino..."
-	$(COMPOSE) -f trino/docker-compose.yml up -d
-
-	@echo "▶  [6/7] Airflow..."
+	@echo "▶  [5/6] Airflow..."
 	$(COMPOSE) -f airflow/docker-compose.yaml up -d
 
-	@echo "▶  [7/7] dbapi..."
+	@echo "▶  [6/6] dbapi..."
 	$(COMPOSE) -f dbapi/docker-compose.yml up -d
 
 	@echo ""
@@ -143,7 +140,6 @@ up: check-minio-disk check-postgres-disk init generate-confs build ## Sobe toda 
 	@echo "   MinIO Console      →  http://localhost:9001    (minioadmin / minioadmin)"
 	@echo "   Spark UI           →  http://localhost:9090"
 	@echo "   Spark History      →  http://localhost:18080"
-	@echo "   Trino UI           →  http://localhost:8070"
 	@echo "   Airflow UI         →  http://localhost:8181    (admin / admin)"
 
 .PHONY: down
@@ -151,7 +147,6 @@ down: ## Para e REMOVE os containers de toda a stack (dados preservados nos volu
 	@echo "⏹  Parando e removendo containers..."
 	-$(COMPOSE) -f dbapi/docker-compose.yml         down
 	-$(COMPOSE) -f airflow/docker-compose.yaml      down
-	-$(COMPOSE) -f trino/docker-compose.yml         down
 	-$(COMPOSE) -f spark/docker-compose.yml         down
 	-$(COMPOSE) -f hive/docker-compose.yml          down
 	-$(COMPOSE) -f minio/docker-compose.yml         down
@@ -163,7 +158,6 @@ stop: ## Só PARA os containers (sem remover) — mais rápido pra retomar depoi
 	@echo "⏸  Parando containers (sem remover)..."
 	-$(COMPOSE) -f dbapi/docker-compose.yml         stop
 	-$(COMPOSE) -f airflow/docker-compose.yaml      stop
-	-$(COMPOSE) -f trino/docker-compose.yml         stop
 	-$(COMPOSE) -f spark/docker-compose.yml         stop
 	-$(COMPOSE) -f hive/docker-compose.yml          stop
 	-$(COMPOSE) -f minio/docker-compose.yml         stop
@@ -182,13 +176,12 @@ start: stage ## Reinicia os containers parados com `make stop` (sem recriar) —
 	@# containers parados (mesmo efeito de `start`); se WORKERS mudou, ele cria/remove
 	@# réplicas pra bater com o número pedido.
 	$(COMPOSE) -f spark/docker-compose.yml up -d --scale spark-worker=$(WORKERS)
-	$(COMPOSE) -f trino/docker-compose.yml         start
 	$(COMPOSE) -f airflow/docker-compose.yaml      start
 	$(COMPOSE) -f dbapi/docker-compose.yml         start
 	@echo "✅  Stack reiniciada (spark-worker: $(WORKERS) réplica(s))."
 
 .PHONY: start-dev
-start-dev: stage ## Reinicia só o essencial de dev: postgres, minio, hive, airflow (sem spark/trino/dbapi)
+start-dev: stage ## Reinicia só o essencial de dev: postgres, minio, hive, airflow (sem spark/dbapi)
 	@echo "▶  Reiniciando stack de dev (postgres · minio · hive · airflow)..."
 	$(COMPOSE) -f postgres/docker-compose.yml      start
 	$(COMPOSE) -f minio/docker-compose.yml         start
@@ -215,7 +208,7 @@ restart: ## Reinicia um container — uso: make restart s=spark-master
 	docker restart $(s)
 
 # ── Serviços individuais ─────────────────────────────────────────────────────────
-.PHONY: up-postgres up-minio up-hive up-spark up-trino up-airflow up-dbapi
+.PHONY: up-postgres up-minio up-hive up-spark up-airflow up-dbapi
 
 up-postgres: check-postgres-disk init ## Sobe apenas PostgreSQL
 	$(COMPOSE) -f postgres/docker-compose.yml up -d --wait
@@ -231,9 +224,6 @@ up-hive: init ## Builda e sobe apenas o Hive Metastore
 up-spark: init ## Builda e sobe apenas o cluster Spark
 	$(COMPOSE) -f spark/docker-compose.yml build
 	$(COMPOSE) -f spark/docker-compose.yml up -d --wait
-
-up-trino: init ## Sobe apenas Trino
-	$(COMPOSE) -f trino/docker-compose.yml up -d
 
 up-airflow: init ## Sobe apenas Airflow
 	$(COMPOSE) -f airflow/docker-compose.yaml up -d

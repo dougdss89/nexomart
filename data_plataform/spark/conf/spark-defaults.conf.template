@@ -59,7 +59,6 @@ spark.hadoop.hive.metastore.uris          ${HIVE_METASTORE_URI}
 
 # --- ICEBERGLAKE (IcebergHiveCatalog — escrita Iceberg via Hive Metastore) ---
 # Catálogo do pipeline AdventureWorks (spark/jobs/advworks/). Não mexer — projeto legado.
-# Spark escreve aqui → Trino lê via connector iceberg + hive metastore (iceberglake catalog).
 # Coexiste com spark_catalog (Delta) porque usa databases distintos no Hive Metastore.
 spark.sql.catalog.iceberglake                            org.apache.iceberg.spark.SparkCatalog
 spark.sql.catalog.iceberglake.catalog-impl               org.apache.iceberg.hive.HiveCatalog
@@ -78,10 +77,8 @@ spark.sql.catalog.iceberglake.hive.lock-enabled          false
 # MinIO para não colidir com o warehouse padrão:
 #   CREATE DATABASE IF NOT EXISTS spark_catalog.nexo_<layer>     LOCATION 's3a://deltadw/nexo/<layer>.db/'
 #   CREATE DATABASE IF NOT EXISTS spark_catalog.nexomart_<layer> LOCATION 's3a://deltadw/nexomart/<layer>.db/'
-# Trino lê ambos via connector delta_lake (trino/catalog/nexo.properties e
-# trino/catalog/nexomart.properties), mesmo Hive Metastore — o nome do catálogo Trino é só um
-# alias local, não precisa bater com nomes de database. Ver spark/jobs/common/delta.py
-# (write_delta) para o helper que já implementa esse padrão.
+# BI e SQL ad-hoc leem ambos pelo Spark Thrift Server, no mesmo Hive Metastore. Ver
+# spark/src/common/delta.py (write_delta) para o helper que já implementa esse padrão.
 
 # --- Spark 4 behavior ---
 # Spark 4 turns ANSI mode on by default: an invalid cast raises instead of returning NULL. The
