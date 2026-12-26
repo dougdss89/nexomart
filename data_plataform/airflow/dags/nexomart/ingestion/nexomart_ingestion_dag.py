@@ -98,9 +98,6 @@ with DAG(
             title="Backfill tables",
             description="Comma-separated schema.table list to re-land fully, e.g. product.product,person.countryregion. Leave empty for normal incremental ingestion.",
         ),
-        "chunksize": Param(
-            default=100_000, type="integer", title="Rows per Parquet part (backfill only)"
-        ),
         "compaction_max_seconds": Param(
             default=600,
             type="integer",
@@ -143,14 +140,14 @@ with DAG(
     ]
 
     # Reuses the exact ingest_table path the per-schema tasks use (resets watermark -> EPOCH ->
-    # full re-land -> watermark re-advances). --tables/--chunksize come from the manual-trigger
+    # full re-land -> watermark re-advances). --tables comes from the manual-trigger
     # params; backfill never runs on the seeder's automatic (conf-less) trigger.
     backfill = BashOperator(
         task_id="backfill",
         bash_command=(
             "PYTHONPATH=/dockervol:/dockervol/dbapi "
             f"uv run --project {UV_PROJECT} python {SEEDER_ROOT}/ingestions/backfill_ingestion.py "
-            '--tables "{{ params.backfill_tables }}" --chunksize {{ params.chunksize }}'
+            '--tables "{{ params.backfill_tables }}"'
         ),
     )
 

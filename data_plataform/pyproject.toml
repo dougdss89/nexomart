@@ -5,6 +5,7 @@ description = "Add your description here"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "adbc-driver-postgresql>=1.13.0",
     "apache-airflow-providers-amazon>=9.21.0",
     "apache-airflow-providers-apache-iceberg>=1.4.1",
     "apache-airflow-providers-apache-kafka>=1.12.0",
