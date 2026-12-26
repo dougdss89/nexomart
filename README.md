@@ -20,7 +20,7 @@ This stage covers the **transactional and ingestion** side only:
   `nexomart_ingestion_dag`, `nexomart_streaming_dag`: they simulate a live OLTP workload and
   land it incrementally (watermark-based) into MinIO.
 
-The analytical layer (Spark, Delta Lake, Apache Iceberg, Hive Metastore, Trino, dbt) exists
+The analytical layer (Spark, Delta Lake, Apache Iceberg, Hive Metastore, dbt) exists
 in development but is **not part of this repository yet**.
 
 ## Business domains

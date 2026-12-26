@@ -12,7 +12,7 @@ layers, plus Spark's event log for the History Server. Service definition:
 
 ## Storage
 
-Data lives on a dedicated disk (`F:\WSLDisks\minio-data.vhdx`) mounted in WSL2 at `/mnt/wsl/minio-f` and bind-mounted into the container via `MINIO_DATA_DIR` in `configs/secrets.env`. See `scripts/windows/README.md` and README Known Issues #9.
+Data lives on a dedicated disk (`F:\WSLDisks\minio-data.vhdx`) mounted in WSL2 at `/mnt/wsl/minio-f` and bind-mounted into the container via `MINIO_DATA_DIR` in `configs/secrets.env`. See `scripts/windows/README.md` and README Known Issues #6.
 
 ## Buckets
 

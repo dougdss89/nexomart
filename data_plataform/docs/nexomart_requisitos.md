@@ -50,10 +50,10 @@ The company runs on a mature PostgreSQL OLTP database, but faces a classic probl
 - Spark must read from PostgreSQL (OLTP) and write to Iceberg (OLAP) through Bronze / Silver / Gold layers
 - Processing must support Structured Streaming for near-real-time scenarios
 
-### FR-05 — Query Federation
+### FR-05 — SQL Access and BI
 
-- Analysts must be able to query data via standard SQL using Apache Trino
-- Trino must federate data across Iceberg (MinIO/Nessie), PostgreSQL, and future sources
+- Analysts must be able to query data via standard SQL using Spark SQL
+- Power BI must read the Gold layer directly through the Spark Thrift Server, with no copy in PostgreSQL
 - Analytical queries must return results in under 10s for volumes of 50M records
 
 ### FR-06 — Data Quality and Chaos Engineering
@@ -102,8 +102,8 @@ The company runs on a mature PostgreSQL OLTP database, but faces a classic probl
 │              ANALYTICAL STORAGE                            │
 │    Apache Iceberg + Nessie (versioning) + MinIO (S3)      │
 ├──────────────────────────────────────────────────────────┤
-│                  QUERY FEDERATION                          │
-│                     Apache Trino                           │
+│                     SQL ACCESS & BI                      │
+│  Spark SQL / Spark Thrift Server (JDBC/ODBC) → Power BI  │
 └──────────────────────────────────────────────────────────┘
 ```
 

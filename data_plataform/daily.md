@@ -7,7 +7,7 @@ Sources: `git log`, `docs/INCIDENTS.md`, and
 the working notes kept across sessions. Dates before 2026-01 come from commit
 dates and messages only, so they carry less detail.
 
-Last updated: 2026-12-13. Branch: `devbranch`.
+Last updated: 2026-12-25. Branch: `devbranch`.
 
 Legend: **Done** = shipped or verified live. **Mistake** = something that went
 wrong. **Lesson** = what to do differently. **Open** = not finished.
@@ -27,7 +27,7 @@ Airflow (Celery) DAGs  ------>  MinIO 'landing' (Parquet, partitioned by date)
  - ingestion / streaming DAGs          v
                                 Bronze -> Silver -> Gold (Delta, Hive Metastore)
                                                |
-                                             Trino 483 (SQL federation)
+                              Spark Thrift Server (planned) -> Power BI
 ```
 
 - **Network:** every container sits on the shared Docker network `hadoopcluster`.
@@ -56,7 +56,7 @@ Airflow (Celery) DAGs  ------>  MinIO 'landing' (Parquet, partitioned by date)
 | Ingestion | Watermark per table: `COALESCE(updated_at, created_at) > watermark` | `dbapi/api/seeder/ingestions` |
 | Airflow | One `TaskGroup` per layer, thin `>>` edges that mirror real FKs | `airflow/dags/nexomat` |
 | Guard rails | Sentinel file `.nexomart_real_disk` checked in container entrypoints | `postgres/`, `minio/` compose |
-| Config | `${VAR}` in compose, `${ENV:VAR}` in Trino, `.template` + `envsubst` for Spark/Hive | `Makefile`, `configs/` |
+| Config | `${VAR}` in compose, `.template` + `envsubst` for Spark/Hive | `Makefile`, `configs/` |
 
 ---
 
@@ -908,6 +908,153 @@ by the user from code shown in the chat.
     mutation run moves them;
   - the 521k headers with the old trails (see the entry above).
 
+### 2026-12-19: `create_tables.py` imports and optimizeWrite on the bronze writes
+
+- **`create_tables.py` (PRs #69 dev, #70 main):** the refactor in `c1d5da6` dropped the 31 `api.models`
+  imports, so `Base.metadata` was empty and the script created 0 tables. The imports are back (with
+  `noqa F401` so the linter keeps them) and the docstring says how to run it from the Airflow worker
+  (narrowed `PYTHONPATH`) and that it creates plain tables only, not the partitioned ones.
+- **Bronze writes (PR #71, devbranch only):** `DeltaTableWriter` takes `spark_conf` like `DeltaMergeWriter`
+  and applies it only around the write. The humanresources and person bronze scripts turn on
+  `optimizeWrite` and `autoCompact`, as the silver layer already did.
+- **Open:** #71 is not in main. The bronze scripts on the open schema branches (purchasing, product,
+  warehouse, sales) already carry the same `spark_conf`.
+
+### 2026-12-24: SCD type 2 writer, marketing medallion, bronze names, decimal drift
+
+- **`DeltaMergeHistory` (PR #72 dev, #73 main):** a `DeltaMergeWriter` subclass for SCD type 2. A change in
+  a tracked column closes the current row (`is_current=false`, `valid_to=<change time>`) and inserts the
+  new version, in one `MERGE` over a staged DataFrame (the real-key copy of every source row plus a
+  NULL-key copy of the changed rows, which never matches and so inserts). `row_hash` is a null-safe hash
+  of `track_columns`; `effective_column` (optional) becomes `valid_from`. The source needs one row per
+  key per batch. Checked in `spark-driver` on a scratch Hive database (new keys, unchanged batch, one
+  change, several changes, a null in a tracked column, a re-run): 6 checks, all pass.
+- **`schema_evolution` on `DeltaMergeHistory` (commit `34c0c20`, branch `fear/marketing-schema`, not in
+  dev or main yet):** a `MERGE` with explicit actions does not evolve the schema, so the columns the batch
+  brings and the target lacks are added with `ALTER TABLE ... ADD COLUMNS` first (old versions get
+  NULL). With `schema_evolution=False` the insert is restricted to the columns the target has. 5 more
+  checks, all pass. Changing `track_columns` on an existing table changes every hash, so every row gets
+  one new version.
+- **Marketing medallion (branch `fear/marketing-schema`, 4 commits ahead of devbranch, pushed, not merged):**
+  bronze scripts for the 5 tables (moved from `raw/` to `bronze/` in `58d6deb`), now behind
+  `IncrementalReader`; silver scripts for the 5 tables; `marketing_*_app.py` entrypoints. The JSON
+  columns use fixed DDL strings in `silver/schemas.py` instead of inferring them: `creative_data`,
+  the `dailyperformance` metrics, `mktsettings` and the `marketingadgroup` `targeting_criteria`.
+  Each was run on 5,000 real rows: 0 rows parsed to null, the non-null count of every key equals the
+  count in the raw JSON, and no flattened name collides with a table column.
+- **Flatten and Normalize:** `FlattenTransformer` keeps struct fields under their bare name and
+  prefixes deeper levels (`age_range_min_age`), and arrays stay arrays. The `Normalize*` transformers
+  must come after it: `ColumnValidator` silently drops a column that does not exist yet or has another
+  type, so a misplaced one does nothing and raises nothing. `NormalizeString` on `creative_data` had
+  lowercased all the JSON text (20,000 of 20,000 headlines lost their case); the silver now normalizes only
+  `ad_status` and `media_type`, after the flatten.
+- **Decimal drift in the landing:** `spark.read.parquet(".../dailyperformance/*")` failed with
+  `PARQUET_COLUMN_DATA_TYPE_MISMATCH` on `cost`. The ingestion writer infers the decimal precision
+  of each file: `cost` has 7 variants (`decimal(4,4)` to `decimal(10,4)`), `conversion_value` 4,
+  `marketingcampaign.total_budget` 3, and `end_date` is null-typed in some files and `timestamp[ns]` in
+  others. Spark's vectorized reader fails on any mismatch. Workaround in the bronze scripts:
+  `ParquetLandingReader(schema_overrides=...)` (`cost` and `total_budget` `DecimalType(19, 4)`,
+  `conversion_value` `DecimalType(19, 2)`, `end_date` `LongType`, because Spark reads a `timestamp[ns]`
+  column as a long). An override key that matches no column is ignored silently; I fixed one typo
+  (`conversion_values`).
+- **Bronze names reviewed on 4 other branches** against the real landing folders in MinIO. Names
+  were wrong in purchasing (`purchase`, `purchasevendor`, `purchase_orderheader` instead of
+  `purchasing`, `vendor`, `purchaseorderheader`), product (`product_category` and similar), warehouse
+  (the write name differed from the read name), sales (`ordereventlog` read from schema `bronze` and
+  written as `orderventlog`; `specialoffer_product` instead of `specialofferproduct`). Rule: read and write
+  the same `(schema, table)` as the landing folder, because `IncrementalReader` finds the bronze table from
+  the read name; if the write name differs, every run reads the whole landing again and duplicates it.
+  Fixed in local commits `f0b4865`, `d18eb56`, `4cb00b0` and `4aca9d5`, **not pushed** (the remote
+  branches still have the old names).
+- **Branches:** the two `feat/delta-merge-history` branches (dev and main) were deleted after the merge.
+- **Mistake:** my suggested DDL for the `dailyperformance` metrics had a `created_at: STRING` key, which
+  collided with the table's own `created_at` after the flatten (`AMBIGUOUS_REFERENCE`). Removed; I should
+  have run the DDL through the flatten before sending it.
+- **Mistake:** the first test of the `cost` failure used `count()`, which prunes the column and never
+  reads it; reading the column (`sum(conversion_value)`) is what reproduces a type mismatch.
+- **Not verified / open:**
+  - ~~no marketing bronze or silver table has been built yet~~ (the user ran the pipelines on 2026-12-25,
+    see the next entry);
+  - a full read of the 8,482 `dailyperformance` landing files with the overrides (hours on the HDD);
+  - the decimal drift probably also hits sales, purchasing and warehouse (not scanned); the cause is
+    still in the ingestion writer, which does not pin the decimal precision;
+  - the four local-only name fixes need a push and a PR;
+  - `feat/sales_schema` `specialoffer_product_app.py` imports `ingestion_specialoffer_product_silver` from
+    `sales.silver.country_region`, which looks like a copy-paste.
+
+### 2026-12-25: Trino removed; Power BI will read Gold through the Spark Thrift Server
+
+- **Why:** nothing used Trino. dbt had no models, the `golddw` serving database was never created and no
+  DAG called it, while its two containers reserved up to 6 CPUs and 18 GB. Spark covers the processing.
+- **Done:** deleted `trino/`, its `make` targets, the `TRINO_*` and `POSTGRES_GOLD_DB` variables,
+  `configs/profiles.yml` and the `trino` / `dbt-trino` packages in the Airflow image. Docs, contracts and
+  the architecture diagram now show Spark SQL and the Spark Thrift Server.
+- **Decided:** Power BI reads Gold directly, with no serving copy in Postgres. dbt stays for the Gold
+  marts, with the `dbt-spark` adapter, configured when the first mart is written.
+- **Verified:** a temporary Thrift Server (Spark image, `local[2]`) answered JDBC queries from another
+  container on `nexomart_gold.humanresources_employee_profile` and `nexomart_gold.person_seller_profile`.
+- **Not verified / open:** Power BI itself has not been connected; there is no `spark-thriftserver` service
+  yet; the Airflow image was not rebuilt (it still carries `trino` / `dbt-trino`, unused).
+- **Shipped:** PR #74, merged into `devbranch`. No CI check ran on it: the workflows live in
+  `data_plataform/.github/workflows/` and GitHub only reads `.github/workflows/` at the repository root.
+
+### 2026-12-25 (later): Trino's share of the machine given to Spark
+
+- **Before:** 3 workers (12 cores / 24 GB of heap) and `spark-driver` with 2 cores. Trino reserved up to
+  6 CPUs / 18 GB, but its containers had been stopped for 35 h, so the gain is in the budget, not in
+  memory that was actually in use.
+- **Measured first:** the container memory limits already added up to 61.5 GB on a 54.9 GB machine even
+  without Trino. Real use outside Spark is much lower: Postgres and MinIO hold mostly page cache. Workers
+  1 and 2 had reached their 10 GB limit, and `spark-driver` was seen at 203% CPU, its 2-core limit.
+- **Done:** a 4th worker (16 cores / 32 GB of heap) and `spark-driver` at 4 cores: 6 CPUs and 10 GB. The
+  other 8 GB were left as headroom, because the limits now add up to 71.5 GB. `WORKERS` defaults to 4 in
+  the Makefile, and `make up` / `make up-spark` now pass it (they always started a single worker).
+- **Why a 4th worker and not bigger ones:** one executor (4 cores / 8 GB) fills one worker, so the DAG
+  settings (`spark.cores.max` in multiples of 4) keep working, and 16 cores matches `spark.cores.max=16`.
+- **Verified:** applied live, without restarting the running containers. The master reported 4 workers,
+  16 cores and 32 GB; a SparkPi run got 8 cores while `marketing_dailyperformance_silver` ran on the
+  other 8.
+- **Open:** memory has not been measured with all 4 workers under a heavy job. If the machine starts to
+  swap, go back with `make scale-spark WORKERS=3`. `nexomart_person_customer_dag` and
+  `nexomart_marketing_dailyperformance_dag` still cap their apps at 8 or 4 cores, so those jobs do not get
+  faster alone; the extra worker helps them when jobs run in parallel.
+
+### 2026-12-25: surrogate key on the SCD2 writer, marketing DAGs, pipelines run
+
+- **Surrogate key (`DeltaMergeHistory(surrogate_key_column=...)`, off by default):** a BIGINT that
+  identifies one version of a key, `xxhash64(<merge keys cast to string>, unix_micros(valid_from))`.
+  Chosen over a Delta identity column because it is deterministic: a reprocess gives the same value and
+  a fact can compute it without reading the dimension. (Identity columns also leave gaps and
+  `create_clustered_delta` builds the table from the DataFrame schema; I did not test identity here.)
+  Keys go in as strings and `valid_from` as epoch micros, so the value does not depend on the key's
+  integer width or on the session time zone. It is not used to detect changes (`row_hash` does that, after
+  the MERGE has matched the key). Turning it on for an existing table adds the column with NULL on the old
+  rows. 8 checks in `spark-driver`, all pass: type, formula on every row, one distinct value per version,
+  an unchanged batch adds nothing, off by default, turned on later, composite key.
+- **Where it is on:** `channel_sk`, `ad_group_sk` and `campaign_sk`, the three marketing silvers that use
+  `DeltaMergeHistory`. `advertise` and `dailyperformance` use `DeltaMergeWriter` (no history).
+- **Review of those three silvers (the user fixed all of it):** `channel` had `effective_column="upated_at"`
+  and `schema="markerting"`, so the write would have failed and a fixed name would have made every run
+  re-read the whole bronze; `marketingadgroup` and `marketingcampaign` read `schema="bronze"` and the
+  campaign used `marketcampaign`; `budge_type` was misspelled; `channel_group` does not exist in
+  `marketing.channel` (it is `platform_name`); the adgroup cleaned `geo_location`, which the flatten turns into
+  `geo_location_include` and `geo_location_exclude`.
+- **Marketing DAGs:** four DAGs (`advertise` + `channel`, `dailyperformance`, `marketingadgroup`,
+  `marketingcampaign`), `schedule=None`, bronze then silver per table. `layer_task` builds the entrypoint path
+  as `entrypoint/<schema>/<schema>_<table>_app.py`; two entrypoints lacked the `_app` suffix, so their tasks
+  would have failed at `spark-submit`. Renamed with `git mv`. `dailyperformance` passes `spark.cores.max=8`
+  to both tasks, `spark.executor.memory=8g` to the bronze (one executor per 8G worker) and
+  `shuffle.partitions=64` to the silver, where the merge shuffles. `airflow dags list-import-errors` was empty.
+- **Pipelines:** the user ran the tests and the marketing pipelines and reports they finished successfully.
+  I did not check the tables or `landing_runs` myself.
+- **Mistake:** I said no table used `DeltaMergeHistory`; three silvers already did. I had not searched the
+  code before saying so.
+- **Not verified / open:**
+  - the full read of the 8,482 `dailyperformance` landing files: the user's run is reported, not measured here;
+  - the decimal drift in sales, purchasing and warehouse (not scanned); the cause is still in the ingestion
+    writer;
+  - the four name-fix commits on the purchase, product, warehouse and sales branches are still local.
+
 ---
 
 ## 4. Mistakes that repeated
@@ -929,6 +1076,9 @@ by the user from code shown in the chat.
 | Benchmark on an empty copy of the table | 2026-12-13 | The cost of an index grows with its size: measure on the real table (a rolled-back `DROP INDEX` is enough) or on a copy of the same size |
 | Saying what ran without checking the control table | 2026-12-13 | Query `ingestion_control.landing_runs` or the DAG runs before stating what was or was not landed |
 | Switching the user's branch to make a commit | 2026-12-13 | Check `git branch --show-current` and the working tree first; use a worktree or switch back |
+| Table names written from memory, not from the landing folders | 2026-12-24 | List the landing folders in MinIO before writing a bronze script; read and write the same `(schema, table)` |
+| Saying what the code uses without searching it | 2026-12-25 | `grep` for the class before claiming where it is used |
+| A check that cannot fail | 2026-12-24 | `count()` prunes columns; to reproduce a Parquet type error or test a DDL, read the column and run the flatten |
 
 ---
 

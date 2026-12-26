@@ -26,17 +26,17 @@ team:
       role: Owner
 
 servers:
-  - server: nexomart-trino
-    type: trino
-    host: trino-coordinator
-    port: 8080
-    catalog: <Trino catalog — see trino/catalog/*.properties>
-    schema: silver_<schema>
+  - server: nexomart-delta
+    type: custom                  # Delta table, read through Spark SQL / Spark Thrift Server
+    catalog: spark_catalog
+    schema: nexomart_silver
+    format: delta
+    location: s3a://deltadw/nexomart/silver.db/
     customProperties:
       - property: table
-        value: <table>
+        value: <schema>_<table>
       - property: format
-        value: iceberg | delta
+        value: delta
       - property: job
         value: spark/jobs/nexomart/silver/<schema>/<file>.py
 
