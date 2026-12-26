@@ -1,7 +1,7 @@
 .DEFAULT_GOAL := help
 SECRETS       := configs/secrets.env
 COMPOSE       := docker compose --env-file $(SECRETS)
-WORKERS       ?= 1
+WORKERS       ?= 4
 
 # ── Help ────────────────────────────────────────────────────────────────────────
 .PHONY: help
@@ -127,7 +127,7 @@ up: check-minio-disk check-postgres-disk init generate-confs build ## Sobe toda 
 	$(COMPOSE) -f hive/docker-compose.yml up -d
 
 	@echo "▶  [4/6] Spark (aguardando master healthy)..."
-	$(COMPOSE) -f spark/docker-compose.yml up -d --wait
+	$(COMPOSE) -f spark/docker-compose.yml up -d --wait --scale spark-worker=$(WORKERS)
 
 	@echo "▶  [5/6] Airflow..."
 	$(COMPOSE) -f airflow/docker-compose.yaml up -d
@@ -165,7 +165,7 @@ stop: ## Só PARA os containers (sem remover) — mais rápido pra retomar depoi
 	@echo "✅  Containers parados (preservados — use \`make start\` pra retomar)."
 
 .PHONY: start
-start: stage ## Reinicia os containers parados com `make stop` (sem recriar) — uso: make start WORKERS=3
+start: stage ## Reinicia os containers parados com `make stop` (sem recriar) — uso: make start WORKERS=2
 	@echo "▶  Reiniciando containers..."
 	$(COMPOSE) -f postgres/docker-compose.yml      start
 	$(COMPOSE) -f minio/docker-compose.yml         start
@@ -190,7 +190,7 @@ start-dev: stage ## Reinicia só o essencial de dev: postgres, minio, hive, airf
 	@echo "✅  Dev stack reiniciada (postgres · minio · hive · airflow — redis vem junto do airflow)."
 
 .PHONY: scale-spark
-scale-spark: ## Escala spark-worker sem mexer no resto da stack — uso: make scale-spark WORKERS=3
+scale-spark: ## Escala spark-worker sem mexer no resto da stack — uso: make scale-spark WORKERS=2
 	$(COMPOSE) -f spark/docker-compose.yml up -d --scale spark-worker=$(WORKERS)
 	@echo "✅  spark-worker escalado para $(WORKERS) réplica(s)."
 
@@ -223,7 +223,7 @@ up-hive: init ## Builda e sobe apenas o Hive Metastore
 
 up-spark: init ## Builda e sobe apenas o cluster Spark
 	$(COMPOSE) -f spark/docker-compose.yml build
-	$(COMPOSE) -f spark/docker-compose.yml up -d --wait
+	$(COMPOSE) -f spark/docker-compose.yml up -d --wait --scale spark-worker=$(WORKERS)
 
 up-airflow: init ## Sobe apenas Airflow
 	$(COMPOSE) -f airflow/docker-compose.yaml up -d
