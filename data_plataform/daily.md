@@ -920,7 +920,30 @@ by the user from code shown in the chat.
 - **Verified:** a temporary Thrift Server (Spark image, `local[2]`) answered JDBC queries from another
   container on `nexomart_gold.humanresources_employee_profile` and `nexomart_gold.person_seller_profile`.
 - **Not verified / open:** Power BI itself has not been connected; there is no `spark-thriftserver` service
-  yet; the Airflow image was not rebuilt.
+  yet; the Airflow image was not rebuilt (it still carries `trino` / `dbt-trino`, unused).
+- **Shipped:** PR #74, merged into `devbranch`. No CI check ran on it: the workflows live in
+  `data_plataform/.github/workflows/` and GitHub only reads `.github/workflows/` at the repository root.
+
+### 2026-12-25 (later): Trino's share of the machine given to Spark
+
+- **Before:** 3 workers (12 cores / 24 GB of heap) and `spark-driver` with 2 cores. Trino reserved up to
+  6 CPUs / 18 GB, but its containers had been stopped for 35 h, so the gain is in the budget, not in
+  memory that was actually in use.
+- **Measured first:** the container memory limits already added up to 61.5 GB on a 54.9 GB machine even
+  without Trino. Real use outside Spark is much lower: Postgres and MinIO hold mostly page cache. Workers
+  1 and 2 had reached their 10 GB limit, and `spark-driver` was seen at 203% CPU, its 2-core limit.
+- **Done:** a 4th worker (16 cores / 32 GB of heap) and `spark-driver` at 4 cores: 6 CPUs and 10 GB. The
+  other 8 GB were left as headroom, because the limits now add up to 71.5 GB. `WORKERS` defaults to 4 in
+  the Makefile, and `make up` / `make up-spark` now pass it (they always started a single worker).
+- **Why a 4th worker and not bigger ones:** one executor (4 cores / 8 GB) fills one worker, so the DAG
+  settings (`spark.cores.max` in multiples of 4) keep working, and 16 cores matches `spark.cores.max=16`.
+- **Verified:** applied live, without restarting the running containers. The master reported 4 workers,
+  16 cores and 32 GB; a SparkPi run got 8 cores while `marketing_dailyperformance_silver` ran on the
+  other 8.
+- **Open:** memory has not been measured with all 4 workers under a heavy job. If the machine starts to
+  swap, go back with `make scale-spark WORKERS=3`. `nexomart_person_customer_dag` and
+  `nexomart_marketing_dailyperformance_dag` still cap their apps at 8 or 4 cores, so those jobs do not get
+  faster alone; the extra worker helps them when jobs run in parallel.
 
 ---
 
