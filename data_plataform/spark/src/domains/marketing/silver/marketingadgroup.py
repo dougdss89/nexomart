@@ -34,6 +34,7 @@ def ingestion_marketingadgroup_silver(spark: SparkSession) -> dict:
                 "ad_group_name",
             ],
             schema_evolution=True,
+            surrogate_key_column="ad_group_sk",
             effective_column="updated_at",
             spark_conf={
                 "spark.databricks.delta.optimizeWrite.enabled": "true",
@@ -59,7 +60,8 @@ def ingestion_marketingadgroup_silver(spark: SparkSession) -> dict:
                         "device_types",
                         "ad_group_name",
                         "external_id",
-                        "geo_location",
+                        "geo_location_include",
+                        "geo_location_exclude",
                     ]
                 )
             ),
@@ -69,7 +71,8 @@ def ingestion_marketingadgroup_silver(spark: SparkSession) -> dict:
                         "device_types",
                         "ad_group_name",
                         "external_id",
-                        "geo_location",
+                        "geo_location_include",
+                        "geo_location_exclude",
                     ]
                 )
             ),
@@ -90,7 +93,7 @@ def ingestion_marketingadgroup_silver(spark: SparkSession) -> dict:
     df = transform.transform(
         reader.read(
             spark,
-            schema="bronze",
+            schema="marketing",
             table="marketingadgroup",
         )
     )

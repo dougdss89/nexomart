@@ -9,7 +9,6 @@ from spark.src.transformers.audit import AuditTransformer
 from spark.src.transformers.cleanstringcolumns import CleanStringsTransformer
 from spark.src.transformers.fillnullvalues import FillNullValues
 from spark.src.transformers.keeplatestkey import KeepLatestTransformer
-from spark.src.transformers.tolower import NormalizeString
 from spark.src.transformers.totimestamp import NormalizeToTimestamp
 
 
@@ -26,8 +25,9 @@ def ingestion_channel_silver(spark: SparkSession) -> dict:
                 "platform_name",
             ],
             validator=validator,
-            effective_column="upated_at",
+            effective_column="updated_at",
             schema_evolution=True,
+            surrogate_key_column="channel_sk",
             cluster_by=[
                 "channel_id",
                 "channel_name",
@@ -45,14 +45,14 @@ def ingestion_channel_silver(spark: SparkSession) -> dict:
             LoggingTransformer(KeepLatestTransformer(["channel_id"])),
             LoggingTransformer(
                 FillNullValues(
-                    ["channel_name", "channel_group"],
+                    ["channel_name", "platform_name"],
                 )
             ),
             LoggingTransformer(
                 CleanStringsTransformer(
                     [
                         "channel_name",
-                        "channel_group",
+                        "platform_name",
                     ]
                 )
             ),
@@ -80,6 +80,6 @@ def ingestion_channel_silver(spark: SparkSession) -> dict:
         spark,
         df,
         layer="silver",
-        schema="markerting",
+        schema="marketing",
         table="channel",
     )

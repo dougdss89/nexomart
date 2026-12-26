@@ -7,7 +7,7 @@ Sources: `git log`, `docs/INCIDENTS.md`, and
 the working notes kept across sessions. Dates before 2026-01 come from commit
 dates and messages only, so they carry less detail.
 
-Last updated: 2026-12-13. Branch: `devbranch`.
+Last updated: 2026-12-25. Branch: `devbranch`.
 
 Legend: **Done** = shipped or verified live. **Mistake** = something that went
 wrong. **Lesson** = what to do differently. **Open** = not finished.
@@ -908,6 +908,80 @@ by the user from code shown in the chat.
     mutation run moves them;
   - the 521k headers with the old trails (see the entry above).
 
+### 2026-12-19: `create_tables.py` imports and optimizeWrite on the bronze writes
+
+- **`create_tables.py` (PRs #69 dev, #70 main):** the refactor in `c1d5da6` dropped the 31 `api.models`
+  imports, so `Base.metadata` was empty and the script created 0 tables. The imports are back (with
+  `noqa F401` so the linter keeps them) and the docstring says how to run it from the Airflow worker
+  (narrowed `PYTHONPATH`) and that it creates plain tables only, not the partitioned ones.
+- **Bronze writes (PR #71, devbranch only):** `DeltaTableWriter` takes `spark_conf` like `DeltaMergeWriter`
+  and applies it only around the write. The humanresources and person bronze scripts turn on
+  `optimizeWrite` and `autoCompact`, as the silver layer already did.
+- **Open:** #71 is not in main. The bronze scripts on the open schema branches (purchasing, product,
+  warehouse, sales) already carry the same `spark_conf`.
+
+### 2026-12-24: SCD type 2 writer, marketing medallion, bronze names, decimal drift
+
+- **`DeltaMergeHistory` (PR #72 dev, #73 main):** a `DeltaMergeWriter` subclass for SCD type 2. A change in
+  a tracked column closes the current row (`is_current=false`, `valid_to=<change time>`) and inserts the
+  new version, in one `MERGE` over a staged DataFrame (the real-key copy of every source row plus a
+  NULL-key copy of the changed rows, which never matches and so inserts). `row_hash` is a null-safe hash
+  of `track_columns`; `effective_column` (optional) becomes `valid_from`. The source needs one row per
+  key per batch. Checked in `spark-driver` on a scratch Hive database (new keys, unchanged batch, one
+  change, several changes, a null in a tracked column, a re-run): 6 checks, all pass.
+- **`schema_evolution` on `DeltaMergeHistory` (commit `34c0c20`, branch `fear/marketing-schema`, not in
+  dev or main yet):** a `MERGE` with explicit actions does not evolve the schema, so the columns the batch
+  brings and the target lacks are added with `ALTER TABLE ... ADD COLUMNS` first (old versions get
+  NULL). With `schema_evolution=False` the insert is restricted to the columns the target has. 5 more
+  checks, all pass. Changing `track_columns` on an existing table changes every hash, so every row gets
+  one new version.
+- **Marketing medallion (branch `fear/marketing-schema`, 4 commits ahead of devbranch, pushed, not merged):**
+  bronze scripts for the 5 tables (moved from `raw/` to `bronze/` in `58d6deb`), now behind
+  `IncrementalReader`; silver scripts for the 5 tables; `marketing_*_app.py` entrypoints. The JSON
+  columns use fixed DDL strings in `silver/schemas.py` instead of inferring them: `creative_data`,
+  the `dailyperformance` metrics, `mktsettings` and the `marketingadgroup` `targeting_criteria`.
+  Each was run on 5,000 real rows: 0 rows parsed to null, the non-null count of every key equals the
+  count in the raw JSON, and no flattened name collides with a table column.
+- **Flatten and Normalize:** `FlattenTransformer` keeps struct fields under their bare name and
+  prefixes deeper levels (`age_range_min_age`), and arrays stay arrays. The `Normalize*` transformers
+  must come after it: `ColumnValidator` silently drops a column that does not exist yet or has another
+  type, so a misplaced one does nothing and raises nothing. `NormalizeString` on `creative_data` had
+  lowercased all the JSON text (20,000 of 20,000 headlines lost their case); the silver now normalizes only
+  `ad_status` and `media_type`, after the flatten.
+- **Decimal drift in the landing:** `spark.read.parquet(".../dailyperformance/*")` failed with
+  `PARQUET_COLUMN_DATA_TYPE_MISMATCH` on `cost`. The ingestion writer infers the decimal precision
+  of each file: `cost` has 7 variants (`decimal(4,4)` to `decimal(10,4)`), `conversion_value` 4,
+  `marketingcampaign.total_budget` 3, and `end_date` is null-typed in some files and `timestamp[ns]` in
+  others. Spark's vectorized reader fails on any mismatch. Workaround in the bronze scripts:
+  `ParquetLandingReader(schema_overrides=...)` (`cost` and `total_budget` `DecimalType(19, 4)`,
+  `conversion_value` `DecimalType(19, 2)`, `end_date` `LongType`, because Spark reads a `timestamp[ns]`
+  column as a long). An override key that matches no column is ignored silently; I fixed one typo
+  (`conversion_values`).
+- **Bronze names reviewed on 4 other branches** against the real landing folders in MinIO. Names
+  were wrong in purchasing (`purchase`, `purchasevendor`, `purchase_orderheader` instead of
+  `purchasing`, `vendor`, `purchaseorderheader`), product (`product_category` and similar), warehouse
+  (the write name differed from the read name), sales (`ordereventlog` read from schema `bronze` and
+  written as `orderventlog`; `specialoffer_product` instead of `specialofferproduct`). Rule: read and write
+  the same `(schema, table)` as the landing folder, because `IncrementalReader` finds the bronze table from
+  the read name; if the write name differs, every run reads the whole landing again and duplicates it.
+  Fixed in local commits `f0b4865`, `d18eb56`, `4cb00b0` and `4aca9d5`, **not pushed** (the remote
+  branches still have the old names).
+- **Branches:** the two `feat/delta-merge-history` branches (dev and main) were deleted after the merge.
+- **Mistake:** my suggested DDL for the `dailyperformance` metrics had a `created_at: STRING` key, which
+  collided with the table's own `created_at` after the flatten (`AMBIGUOUS_REFERENCE`). Removed; I should
+  have run the DDL through the flatten before sending it.
+- **Mistake:** the first test of the `cost` failure used `count()`, which prunes the column and never
+  reads it; reading the column (`sum(conversion_value)`) is what reproduces a type mismatch.
+- **Not verified / open:**
+  - no marketing bronze or silver table has been built yet: the scripts were only run on samples, and the
+    Spark master, the workers and Trino were stopped when I checked;
+  - a full read of the 8,482 `dailyperformance` landing files with the overrides (hours on the HDD);
+  - the decimal drift probably also hits sales, purchasing and warehouse (not scanned); the cause is
+    still in the ingestion writer, which does not pin the decimal precision;
+  - the four local-only name fixes need a push and a PR;
+  - `feat/sales_schema` `specialoffer_product_app.py` imports `ingestion_specialoffer_product_silver` from
+    `sales.silver.country_region`, which looks like a copy-paste.
+
 ---
 
 ## 4. Mistakes that repeated
@@ -929,6 +1003,8 @@ by the user from code shown in the chat.
 | Benchmark on an empty copy of the table | 2026-12-13 | The cost of an index grows with its size: measure on the real table (a rolled-back `DROP INDEX` is enough) or on a copy of the same size |
 | Saying what ran without checking the control table | 2026-12-13 | Query `ingestion_control.landing_runs` or the DAG runs before stating what was or was not landed |
 | Switching the user's branch to make a commit | 2026-12-13 | Check `git branch --show-current` and the working tree first; use a worktree or switch back |
+| Table names written from memory, not from the landing folders | 2026-12-24 | List the landing folders in MinIO before writing a bronze script; read and write the same `(schema, table)` |
+| A check that cannot fail | 2026-12-24 | `count()` prunes columns; to reproduce a Parquet type error or test a DDL, read the column and run the flatten |
 
 ---
 
