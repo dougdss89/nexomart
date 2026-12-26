@@ -8,8 +8,8 @@ from airflow import DAG
 
 person = partial(layer_task, "person")
 
-# 3 workers x 4 cores x 8g: one executor fills a worker. cores.max in multiples of 4
-# splits the cluster: customer gets 2 workers, customer_email gets 1.
+# 4 workers x 4 cores x 8g: one executor fills a worker. cores.max in multiples of 4
+# splits the cluster: customer gets 2 workers, customer_email gets 1, one stays free.
 CUSTOMER_CONF = {"spark.cores.max": "8"}
 EMAIL_CONF = {"spark.cores.max": "4"}
 

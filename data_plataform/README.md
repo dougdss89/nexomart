@@ -202,8 +202,8 @@ make down        # stops AND REMOVES all containers in the stack
 make stop        # just STOPS containers (no removal) — faster to resume
 make start       # restarts containers stopped with `make stop` (no recreation)
 make start-dev   # only the essentials: postgres, minio, hive, airflow (no spark/dbapi)
-make start WORKERS=3         # same as start, but scales spark-worker to 3 replicas
-make scale-spark WORKERS=3   # scale spark-worker up/down without touching anything else
+make start WORKERS=2         # same as start, but with 2 spark-worker replicas instead of 4
+make scale-spark WORKERS=2   # scale spark-worker up/down without touching anything else
 make ps          # lists running containers with status and ports
 make logs s=spark-master        # tail logs for one container
 make restart s=spark-master     # restart one container
@@ -212,7 +212,7 @@ make clean       # ⚠️  removes containers AND volumes (destroys data)
 
 `make down` removes containers, but it **does not** delete data. Postgres, `dockervol` and the Spark caches live in Docker volumes, and MinIO data lives on a dedicated disk bind-mounted at `MINIO_DATA_DIR` (see Known Issues #6 and #7). These are only removed with an explicit `-v`/`--volumes` flag, which only `clean` uses (intentionally destructive). Use `make down`/`make up` after editing a `docker-compose.yml`; use `make stop`/`make start` for day-to-day pauses.
 
-`spark-worker` is sized at 4 cores / 8GB per replica (`SPARK_WORKER_CORES`/`SPARK_WORKER_MEMORY`/`SPARK_WORKER_MEM_LIMIT` in `configs/secrets.env`) so it can scale to 3 replicas (12 cores / 24GB) without starving the rest of the stack. `WORKERS` defaults to `1`; scale out for heavy jobs, then back down (`make scale-spark WORKERS=1`). Both scale targets use `up -d --scale`, so they are safe to call at any time.
+`spark-worker` is sized at 4 cores / 8GB of heap per replica (`SPARK_WORKER_CORES`/`SPARK_WORKER_MEMORY`/`SPARK_WORKER_MEM_LIMIT` in `configs/secrets.env`). `WORKERS` defaults to `4` (16 cores / 32GB) in `make up`, `make up-spark`, `make start` and `make scale-spark`, which matches `spark.cores.max=16`. Four is the ceiling at this size on a 24-core / 54GB machine; scale down with `make scale-spark WORKERS=2` when other services need the memory. `spark-driver` has 4 cores / 6GB because several drivers share it. Changing the compose file makes the next `up` recreate the Spark containers, so run it when no Spark job is active.
 
 ### Individual services
 
