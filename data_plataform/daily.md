@@ -908,20 +908,6 @@ by the user from code shown in the chat.
     mutation run moves them;
   - the 521k headers with the old trails (see the entry above).
 
-### 2026-12-25: Trino removed; Power BI will read Gold through the Spark Thrift Server
-
-- **Why:** nothing used Trino. dbt had no models, the `golddw` serving database was never created and no
-  DAG called it, while its two containers reserved up to 6 CPUs and 18 GB. Spark covers the processing.
-- **Done:** deleted `trino/`, its `make` targets, the `TRINO_*` and `POSTGRES_GOLD_DB` variables,
-  `configs/profiles.yml` and the `trino` / `dbt-trino` packages in the Airflow image. Docs, contracts and
-  the architecture diagram now show Spark SQL and the Spark Thrift Server.
-- **Decided:** Power BI reads Gold directly, with no serving copy in Postgres. dbt stays for the Gold
-  marts, with the `dbt-spark` adapter, configured when the first mart is written.
-- **Verified:** a temporary Thrift Server (Spark image, `local[2]`) answered JDBC queries from another
-  container on `nexomart_gold.humanresources_employee_profile` and `nexomart_gold.person_seller_profile`.
-- **Not verified / open:** Power BI itself has not been connected; there is no `spark-thriftserver` service
-  yet; the Airflow image was not rebuilt.
-
 ### 2026-12-19: `create_tables.py` imports and optimizeWrite on the bronze writes
 
 - **`create_tables.py` (PRs #69 dev, #70 main):** the refactor in `c1d5da6` dropped the 31 `api.models`
@@ -987,14 +973,64 @@ by the user from code shown in the chat.
 - **Mistake:** the first test of the `cost` failure used `count()`, which prunes the column and never
   reads it; reading the column (`sum(conversion_value)`) is what reproduces a type mismatch.
 - **Not verified / open:**
-  - no marketing bronze or silver table has been built yet: the scripts were only run on samples, and the
-    Spark master, the workers and Trino were stopped when I checked;
+  - ~~no marketing bronze or silver table has been built yet~~ (the user ran the pipelines on 2026-12-25,
+    see the next entry);
   - a full read of the 8,482 `dailyperformance` landing files with the overrides (hours on the HDD);
   - the decimal drift probably also hits sales, purchasing and warehouse (not scanned); the cause is
     still in the ingestion writer, which does not pin the decimal precision;
   - the four local-only name fixes need a push and a PR;
   - `feat/sales_schema` `specialoffer_product_app.py` imports `ingestion_specialoffer_product_silver` from
     `sales.silver.country_region`, which looks like a copy-paste.
+
+### 2026-12-25: Trino removed; Power BI will read Gold through the Spark Thrift Server
+
+- **Why:** nothing used Trino. dbt had no models, the `golddw` serving database was never created and no
+  DAG called it, while its two containers reserved up to 6 CPUs and 18 GB. Spark covers the processing.
+- **Done:** deleted `trino/`, its `make` targets, the `TRINO_*` and `POSTGRES_GOLD_DB` variables,
+  `configs/profiles.yml` and the `trino` / `dbt-trino` packages in the Airflow image. Docs, contracts and
+  the architecture diagram now show Spark SQL and the Spark Thrift Server.
+- **Decided:** Power BI reads Gold directly, with no serving copy in Postgres. dbt stays for the Gold
+  marts, with the `dbt-spark` adapter, configured when the first mart is written.
+- **Verified:** a temporary Thrift Server (Spark image, `local[2]`) answered JDBC queries from another
+  container on `nexomart_gold.humanresources_employee_profile` and `nexomart_gold.person_seller_profile`.
+- **Not verified / open:** Power BI itself has not been connected; there is no `spark-thriftserver` service
+  yet; the Airflow image was not rebuilt.
+
+### 2026-12-25: surrogate key on the SCD2 writer, marketing DAGs, pipelines run
+
+- **Surrogate key (`DeltaMergeHistory(surrogate_key_column=...)`, off by default):** a BIGINT that
+  identifies one version of a key, `xxhash64(<merge keys cast to string>, unix_micros(valid_from))`.
+  Chosen over a Delta identity column because it is deterministic: a reprocess gives the same value and
+  a fact can compute it without reading the dimension. (Identity columns also leave gaps and
+  `create_clustered_delta` builds the table from the DataFrame schema; I did not test identity here.)
+  Keys go in as strings and `valid_from` as epoch micros, so the value does not depend on the key's
+  integer width or on the session time zone. It is not used to detect changes (`row_hash` does that, after
+  the MERGE has matched the key). Turning it on for an existing table adds the column with NULL on the old
+  rows. 8 checks in `spark-driver`, all pass: type, formula on every row, one distinct value per version,
+  an unchanged batch adds nothing, off by default, turned on later, composite key.
+- **Where it is on:** `channel_sk`, `ad_group_sk` and `campaign_sk`, the three marketing silvers that use
+  `DeltaMergeHistory`. `advertise` and `dailyperformance` use `DeltaMergeWriter` (no history).
+- **Review of those three silvers (the user fixed all of it):** `channel` had `effective_column="upated_at"`
+  and `schema="markerting"`, so the write would have failed and a fixed name would have made every run
+  re-read the whole bronze; `marketingadgroup` and `marketingcampaign` read `schema="bronze"` and the
+  campaign used `marketcampaign`; `budge_type` was misspelled; `channel_group` does not exist in
+  `marketing.channel` (it is `platform_name`); the adgroup cleaned `geo_location`, which the flatten turns into
+  `geo_location_include` and `geo_location_exclude`.
+- **Marketing DAGs:** four DAGs (`advertise` + `channel`, `dailyperformance`, `marketingadgroup`,
+  `marketingcampaign`), `schedule=None`, bronze then silver per table. `layer_task` builds the entrypoint path
+  as `entrypoint/<schema>/<schema>_<table>_app.py`; two entrypoints lacked the `_app` suffix, so their tasks
+  would have failed at `spark-submit`. Renamed with `git mv`. `dailyperformance` passes `spark.cores.max=8`
+  to both tasks, `spark.executor.memory=8g` to the bronze (one executor per 8G worker) and
+  `shuffle.partitions=64` to the silver, where the merge shuffles. `airflow dags list-import-errors` was empty.
+- **Pipelines:** the user ran the tests and the marketing pipelines and reports they finished successfully.
+  I did not check the tables or `landing_runs` myself.
+- **Mistake:** I said no table used `DeltaMergeHistory`; three silvers already did. I had not searched the
+  code before saying so.
+- **Not verified / open:**
+  - the full read of the 8,482 `dailyperformance` landing files: the user's run is reported, not measured here;
+  - the decimal drift in sales, purchasing and warehouse (not scanned); the cause is still in the ingestion
+    writer;
+  - the four name-fix commits on the purchase, product, warehouse and sales branches are still local.
 
 ---
 
@@ -1018,6 +1054,7 @@ by the user from code shown in the chat.
 | Saying what ran without checking the control table | 2026-12-13 | Query `ingestion_control.landing_runs` or the DAG runs before stating what was or was not landed |
 | Switching the user's branch to make a commit | 2026-12-13 | Check `git branch --show-current` and the working tree first; use a worktree or switch back |
 | Table names written from memory, not from the landing folders | 2026-12-24 | List the landing folders in MinIO before writing a bronze script; read and write the same `(schema, table)` |
+| Saying what the code uses without searching it | 2026-12-25 | `grep` for the class before claiming where it is used |
 | A check that cannot fail | 2026-12-24 | `count()` prunes columns; to reproduce a Parquet type error or test a DDL, read the column and run the flatten |
 
 ---
