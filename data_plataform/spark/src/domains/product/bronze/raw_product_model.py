@@ -7,32 +7,39 @@ from spark.src.common.writer import DeltaTableWriter, LoggingWriter
 from spark.src.transformers.audit import AuditTransformer
 from spark.src.transformers.metadata import MetadataTransformer
 
+
 def ingestion_product_model_raw(spark: SparkSession) -> dict:
-    
     reader = IncrementalReader(LoggingReader(ParquetLandingReader()))
-    
-    writer = LoggingWriter(DeltaTableWriter(spark_conf=
-                                            {
-                                            "spark.databricks.delta.optimizeWrite.enabled": "true",
-                                            "spark.databricks.delta.autoCompact.enabled": "true",
-                                        }))
-    
+
+    writer = LoggingWriter(
+        DeltaTableWriter(
+            spark_conf={
+                "spark.databricks.delta.optimizeWrite.enabled": "true",
+                "spark.databricks.delta.autoCompact.enabled": "true",
+            }
+        )
+    )
+
     metadata = CompositeTransformer(
         [
-            LoggingTransformer(AuditTransformer(layer = "bronze")),
-            LoggingTransformer(MetadataTransformer(dataset= "product_productmodel")),
+            LoggingTransformer(AuditTransformer(layer="bronze")),
+            LoggingTransformer(MetadataTransformer(dataset="product_productmodel")),
         ]
     )
-    
-    df = metadata.transform(reader.read(spark, 
-                                        schema= "product", 
-                                        table= "productmodel",
-                                ))
-    
-    return writer.write(spark, 
-                        df, 
-                        layer= "bronze", 
-                        schema= "product", 
-                        table="productmodel",
-                        partition_column= "date_partition",
-                    )
+
+    df = metadata.transform(
+        reader.read(
+            spark,
+            schema="product",
+            table="productmodel",
+        )
+    )
+
+    return writer.write(
+        spark,
+        df,
+        layer="bronze",
+        schema="product",
+        table="productmodel",
+        partition_column="date_partition",
+    )
