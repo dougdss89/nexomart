@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 110" width="1040" height="110" role="img" aria-label="NexoMart in numbers: about 1 billion rows, 31 tables in 7 domains, 13 tables in Bronze and Silver, 3 Gold profiles, 5 to 10 percent injected bad data">
+  <style>
+    text { font-family: 'Segoe UI', Ubuntu, 'Helvetica Neue', Arial, sans-serif; }
+    .t { font-size: 16px; font-weight: 600; fill: #1f2328; }
+    .s { font-size: 13px; fill: #59636e; }
+    .l { font-size: 12.5px; fill: #59636e; }
+    .node { fill: #f6f8fa; stroke: #d0d7de; stroke-width: 1.4; }
+    .store { fill: #eaeef2; }
+    .plan { stroke: #7d8b97; stroke-dasharray: 6 5; }
+    .group { fill: none; stroke: #d0d7de; stroke-width: 1.2; stroke-dasharray: 6 5; }
+    .e { fill: none; stroke: #7d8b97; stroke-width: 1.7; marker-end: url(#a); }
+    .trig { stroke-dasharray: 2 5; stroke-linecap: round; }
+    .next { stroke-dasharray: 6 5; }
+    .packet { fill: #0969da; }
+    @media (prefers-reduced-motion: reduce) { .packet { display: none; } }
+  </style>
+  <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#7d8b97"/></marker></defs>
+  <rect x="0.5" y="0.5" width="1039" height="109" rx="12" fill="#ffffff" stroke="#d0d7de"/>
+  <text x="104" y="54" font-size="30" font-weight="700" text-anchor="middle" fill="#1f2328">~1 billion</text>
+  <text class="s" x="104" y="80" text-anchor="middle">rows in PostgreSQL</text>
+  <text x="312" y="54" font-size="30" font-weight="700" text-anchor="middle" fill="#1f2328">31</text>
+  <text class="s" x="312" y="80" text-anchor="middle">tables in 7 domains</text>
+  <line x1="208" y1="26" x2="208" y2="84" stroke="#d0d7de"/>
+  <text x="520" y="54" font-size="30" font-weight="700" text-anchor="middle" fill="#1f2328">13</text>
+  <text class="s" x="520" y="80" text-anchor="middle">tables in Bronze and Silver</text>
+  <line x1="416" y1="26" x2="416" y2="84" stroke="#d0d7de"/>
+  <text x="728" y="54" font-size="30" font-weight="700" text-anchor="middle" fill="#1f2328">3</text>
+  <text class="s" x="728" y="80" text-anchor="middle">Gold profiles</text>
+  <line x1="624" y1="26" x2="624" y2="84" stroke="#d0d7de"/>
+  <text x="936" y="54" font-size="30" font-weight="700" text-anchor="middle" fill="#1f2328">5–10%</text>
+  <text class="s" x="936" y="80" text-anchor="middle">injected bad data</text>
+  <line x1="832" y1="26" x2="832" y2="84" stroke="#d0d7de"/>
+</svg>
