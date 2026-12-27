@@ -17,7 +17,14 @@ def ingestion_humanresources_department(spark: SparkSession) -> dict:
     """
 
     reader = LoggingReader(ParquetLandingReader())
-    writer = LoggingWriter(DeltaTableWriter())
+    writer = LoggingWriter(
+        DeltaTableWriter(
+            spark_conf={
+                "spark.databricks.delta.optimizeWrite.enabled": "true",
+                "spark.databricks.delta.autoCompact.enabled": "true",
+            }
+        )
+    )
     metadata = CompositeTransformer(
         [
             LoggingTransformer(CastTypesTransformer({"manager_id": IntegerType()})),

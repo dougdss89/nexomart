@@ -12,6 +12,7 @@ import pytest
 pytest.importorskip("pyspark")
 
 from api.seeder.chaos import apply_seller_chaos  # noqa: E402
+
 from spark.src.domains.person.rules.sellerrisk import SellerRiskTransformer  # noqa: E402
 
 NORMAL_CHARGEBACK = 0.02
@@ -39,11 +40,7 @@ def _normal_batch(n):
 def _toxic_rows():
     random.seed(7)
     rows = apply_seller_chaos(_normal_batch(2000), chaos_rate=1.0)
-    return [
-        r
-        for r in rows
-        if r["demographics"]["metrics"]["chargeback_rate"] != NORMAL_CHARGEBACK
-    ]
+    return [r for r in rows if r["demographics"]["metrics"]["chargeback_rate"] != NORMAL_CHARGEBACK]
 
 
 def test_chaos_generates_toxic_partners():

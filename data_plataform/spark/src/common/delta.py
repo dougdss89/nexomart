@@ -23,8 +23,7 @@ def write_delta(
 
     Neither project has a Spark catalog of its own — DeltaCatalog only works registered as
     "spark_catalog" (see spark/conf/spark-defaults.conf.template for why). Both write instead
-    to a dedicated spark_catalog.<project>_<layer> database, read by Trino via the matching
-    delta_lake catalog (trino/catalog/nexo.properties / nexomart.properties).
+    to a dedicated spark_catalog.<project>_<layer> database.
 
     Args:
         df: DataFrame to be written.

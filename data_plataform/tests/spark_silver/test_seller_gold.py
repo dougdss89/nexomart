@@ -22,11 +22,31 @@ SILVER_DDL = (
 OPENED = datetime(2020, 1, 1)
 
 
-def _seller(seller_id, country_id=1, revenue="1000.00", chargeback="0.02", rating="4.5", active=True):
+def _seller(
+    seller_id, country_id=1, revenue="1000.00", chargeback="0.02", rating="4.5", active=True
+):
     return (
-        seller_id, "magalu", "co.", "12345678000199", OPENED, Decimal("0.1"), country_id, active,
-        "business", "support@magalu.com.br", "1448", "48981-0", "237", "brasil",
-        100, 400, Decimal(revenue), Decimal(rating), Decimal(chargeback), "2020-02-01", "2026-12-01",
+        seller_id,
+        "magalu",
+        "co.",
+        "12345678000199",
+        OPENED,
+        Decimal("0.1"),
+        country_id,
+        active,
+        "business",
+        "support@magalu.com.br",
+        "1448",
+        "48981-0",
+        "237",
+        "brasil",
+        100,
+        400,
+        Decimal(revenue),
+        Decimal(rating),
+        Decimal(chargeback),
+        "2020-02-01",
+        "2026-12-01",
     )
 
 
