@@ -6,7 +6,7 @@ from nexomart.common.layer_tasks import DEFAULT_ARGS, layer_task
 
 from airflow import DAG
 
-DAILYPERFCONF = {"spark.cores.max": "8"}
+DAILYPERFCONF = {"spark.cores.max": "10"}
 
 marketing = partial(layer_task, "marketing")
 
@@ -27,7 +27,7 @@ with DAG(
             "bronze",
             conf={
                 **DAILYPERFCONF,
-                "spark.executor.memory": "8g",
+                "spark.executor.memory": "12g",
             },
         )
         dailyperformance_silver = marketing(
