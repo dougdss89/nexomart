@@ -29,7 +29,7 @@ This stage covers the **transactional and ingestion** side, plus the **Spark fou
   `fillnullvalues`, `normalizegender`, `normalizemaritalstatus`, `tofloat`, `totimestamp`,
   `tolower`, `audit`, `metadata`). Bronze and Silver jobs that use them are not published yet.
 
-The rest of the analytical layer (Spark jobs and cluster, Hive Metastore, Trino, dbt) exists in
+The rest of the analytical layer (Hive Metastore, dbt) exists in
 development but is **not part of this repository yet**.
 
 ## Business domains
