@@ -7,35 +7,47 @@ from spark.src.common.writer import DeltaTableWriter, LoggingWriter
 from spark.src.transformers.audit import AuditTransformer
 from spark.src.transformers.metadata import MetadataTransformer
 
+
 def ingestion_product_inventory_raw(spark: SparkSession) -> dict:
-    
-    """ Extracting data from Warehouse schema on landing layer
-        to raw layer applying some metadata transformations
+    """Extracting data from Warehouse schema on landing layer
+    to raw layer applying some metadata transformations
     """
-    
+
     reader = IncrementalReader(LoggingReader(ParquetLandingReader()))
-    
-    writer = LoggingWriter(DeltaTableWriter(spark_conf={
+
+    writer = LoggingWriter(
+        DeltaTableWriter(
+            spark_conf={
                 "spark.databricks.delta.optimizeWrite.enabled": "true",
-                "spark.databricks.delta.autoCompact.enabled": "true",}),
-            )
-    
+                "spark.databricks.delta.autoCompact.enabled": "true",
+            }
+        ),
+    )
+
     metadata = CompositeTransformer(
         [
-            LoggingTransformer(AuditTransformer(layer = "bronze")),
-            LoggingTransformer(MetadataTransformer(dataset= "warehouse_productinventory",)), 
+            LoggingTransformer(AuditTransformer(layer="bronze")),
+            LoggingTransformer(
+                MetadataTransformer(
+                    dataset="warehouse_productinventory",
+                )
+            ),
         ]
     )
-    
-    df = metadata.transform(reader.read(spark, 
-                                        schema= "warehouse",
-                                        table= "productinventory",)
-                            )
-    
-    return writer.write(spark,
-                        df,
-                        layer= "bronze",
-                        schema= "warehouse",
-                        table= "productinventory",
-                        partition_column= "date_partition",)
-    
+
+    df = metadata.transform(
+        reader.read(
+            spark,
+            schema="warehouse",
+            table="productinventory",
+        )
+    )
+
+    return writer.write(
+        spark,
+        df,
+        layer="bronze",
+        schema="warehouse",
+        table="productinventory",
+        partition_column="date_partition",
+    )
