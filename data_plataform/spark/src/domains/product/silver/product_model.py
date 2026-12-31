@@ -22,7 +22,7 @@ def ingestion_product_model_silver(spark: SparkSession) -> dict:
 
     writer = LoggingWriter(
         DeltaMergeHistory(
-            merge_keys=["product_model_id"],
+            merge_keys=["productmodel_id"],
             track_columns=["productmodel_name"],
             validator=validator,
             schema_evolution=True,

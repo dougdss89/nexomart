@@ -9,7 +9,7 @@ from airflow import DAG
 product = partial(layer_task, "product")
 
 with DAG(
-    dag_id="nexomart_product_product_embedding_dag",
+    dag_id="nexomart_product_productembedding_dag",
     default_args=DEFAULT_ARGS,
     schedule=None,
     catchup=False,
@@ -20,11 +20,11 @@ with DAG(
     start = EmptyOperator(task_id="start")
     end = EmptyOperator(task_id="end")
 
-    with TaskGroup("product_embedding", prefix_group_id=False) as product_embedding:
-        product_embedding_bronze = product("product_embedding", "bronze")
-        product_embedding_silver = product("product_embedding", "silver")
+    with TaskGroup("productembedding", prefix_group_id=False) as productembedding:
+        productembedding_bronze = product("productembedding", "bronze")
+        productembedding_silver = product("productembedding", "silver")
 
-        product_embedding_bronze.set_downstream(product_embedding_silver)
+        productembedding_bronze.set_downstream(productembedding_silver)
 
-    start.set_downstream([product_embedding_bronze, product_embedding_silver ])
-    end.set_upstream(product_embedding_silver)
+    start.set_downstream(productembedding_bronze)
+    end.set_upstream(productembedding_silver)

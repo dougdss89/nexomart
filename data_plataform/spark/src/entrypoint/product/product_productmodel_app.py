@@ -4,7 +4,7 @@ from pyspark.sql import SparkSession
 
 from spark.src.common.run_config import add_conf_argument, parse_conf
 from spark.src.domains.product.bronze.raw_product_model import ingestion_product_model_raw
-from spark.src.domains.product.silver.product_product import ingestion_product_product_silver
+from spark.src.domains.product.silver.product_model import ingestion_product_model_silver
 
 LAYERS = ("bronze", "silver")
 
@@ -25,17 +25,12 @@ def main() -> None:
             result = ingestion_product_model_raw(spark)
 
         elif args.layer == "silver":
-            result = ingestion_product_product_silver(spark)
+            result = ingestion_product_model_silver(spark)
             
         print(f"[{args.layer}] {result}")
 
     finally:
         spark.stop()
-
-
-if __name__ == "__main__":
-    main()
-
 
 
 if __name__ == "__main__":

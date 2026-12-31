@@ -8,7 +8,6 @@ from spark.src.common.writer import DeltaMergeHistory, LoggingWriter
 from spark.src.domains.product.schema.schema import PRODUCT_DETAILS_DDL
 from spark.src.transformers.audit import AuditTransformer
 from spark.src.transformers.cleanstringcolumns import CleanStringsTransformer
-from spark.src.transformers.extractsize import ExtractSizeTransformer
 from spark.src.transformers.fillnullvalues import FillNullValues
 from spark.src.transformers.flatten import FlattenTransformer
 from spark.src.transformers.keeplatestkey import KeepLatestTransformer
@@ -90,7 +89,6 @@ def ingestion_product_product_silver(spark: SparkSession) -> dict:
                 SplitNameTransformer("product_name", output_column=["product_name"])
             ),
             LoggingTransformer(SplitSkuTransformer("sku")),
-            LoggingTransformer(ExtractSizeTransformer("size")),
             LoggingTransformer(
                 CleanStringsTransformer(
                     [

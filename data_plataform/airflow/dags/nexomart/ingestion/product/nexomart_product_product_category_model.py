@@ -9,7 +9,7 @@ from airflow import DAG
 product = partial(layer_task, "product")
 
 with DAG(
-    dag_id="nexomart_product_category_model_dag",
+    dag_id="nexomart_productcategory_model_dag",
     default_args=DEFAULT_ARGS,
     schedule=None,
     catchup=False,
@@ -19,17 +19,17 @@ with DAG(
     start = EmptyOperator(task_id="start")
     end = EmptyOperator(task_id="end")
 
-    with TaskGroup("product_category", prefix_group_id=False) as product_category:
-        product_category_bronze = product("product_category", "bronze")
-        product_category_silver = product("product_category", "silver")
+    with TaskGroup("productcategory", prefix_group_id=False) as productcategory:
+        productcategory_bronze = product("productcategory", "bronze")
+        productcategory_silver = product("productcategory", "silver")
 
-        product_category_bronze.set_downstream(product_category_silver)
+        productcategory_bronze.set_downstream(productcategory_silver)
 
-    with TaskGroup("product_model", prefix_group_id=False) as product_model:
-        product_model_bronze = product("product_model", "bronze")
-        product_model_silver = product("product_model", "silver")
+    with TaskGroup("productmodel", prefix_group_id=False) as productmodel:
+        productmodel_bronze = product("productmodel", "bronze")
+        productmodel_silver = product("productmodel", "silver")
 
-        product_model_bronze.set_downstream(product_model_silver)
+        productmodel_bronze.set_downstream(productmodel_silver)
 
-    start.set_downstream([product_category_bronze, product_model_bronze])
-    end.set_upstream([product_category_silver, product_model_silver])
+    start.set_downstream([productcategory_bronze, productmodel_bronze])
+    end.set_upstream([productcategory_silver, productmodel_silver])

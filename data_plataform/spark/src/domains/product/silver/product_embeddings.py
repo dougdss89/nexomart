@@ -22,7 +22,7 @@ def ingestion_product_embeddings_silver(spark: SparkSession) -> dict:
     writer = LoggingWriter(
         DeltaMergeHistory(
             merge_keys=["embedding_id"],
-            track_columns=["category_name"],
+            track_columns=["source_data_hash"],
             validator=validator,
             schema_evolution=True,
             cluster_by=[
@@ -49,7 +49,7 @@ def ingestion_product_embeddings_silver(spark: SparkSession) -> dict:
         reader.read(
             spark,
             schema="product",
-            table="productembeddings",
+            table="productembedding",
         )
     )
 
@@ -58,5 +58,5 @@ def ingestion_product_embeddings_silver(spark: SparkSession) -> dict:
         df,
         layer="silver",
         schema="product",
-        table="productembeddings",
+        table="productembedding",
     )

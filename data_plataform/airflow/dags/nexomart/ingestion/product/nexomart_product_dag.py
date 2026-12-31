@@ -21,7 +21,7 @@ with DAG(
     start = EmptyOperator(task_id="start")
     end = EmptyOperator(task_id="end")
 
-    with TaskGroup("product", prefix_group_id=False) as product:
+    with TaskGroup("product", prefix_group_id=False) as product_group:
         product_bronze = product(
             "product",
             "bronze",
