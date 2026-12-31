@@ -1,4 +1,5 @@
 from pyspark.sql import SparkSession
+from pyspark.sql.types import DecimalType
 
 from spark.src.common.incremental_reader import IncrementalReader
 from spark.src.common.reader import LoggingReader, ParquetLandingReader
@@ -19,7 +20,15 @@ def ingestion_customer_raw(spark: SparkSession) -> dict:
     Returns the writer result: {"status": ..., "table": ...}.
     """
 
-    reader = IncrementalReader(LoggingReader(ParquetLandingReader()))
+    reader = IncrementalReader(
+        LoggingReader(
+            ParquetLandingReader(
+                schema_overrides={
+                    "credit_limit": DecimalType(19, 4),
+                },
+            )
+        )
+    )
     writer = LoggingWriter(
         DeltaTableWriter(
             spark_conf={

@@ -1,0 +1,101 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 626" width="1040" height="626" role="img" aria-label="NexoMart architecture: seeders fill PostgreSQL, the ingestion lands Parquet in MinIO, Spark builds Bronze, Silver and Gold Delta tables cataloged by the Hive Metastore, and a planned Spark Thrift Server will serve Power BI. Airflow orchestrates every stage.">
+  <style>
+    text { font-family: 'Segoe UI', Ubuntu, 'Helvetica Neue', Arial, sans-serif; }
+    .t { font-size: 16px; font-weight: 600; fill: #1f2328; }
+    .s { font-size: 13px; fill: #59636e; }
+    .l { font-size: 12.5px; fill: #59636e; }
+    .node { fill: #f6f8fa; stroke: #d0d7de; stroke-width: 1.4; }
+    .store { fill: #eaeef2; }
+    .plan { stroke: #7d8b97; stroke-dasharray: 6 5; }
+    .group { fill: none; stroke: #d0d7de; stroke-width: 1.2; stroke-dasharray: 6 5; }
+    .e { fill: none; stroke: #7d8b97; stroke-width: 1.7; marker-end: url(#a); }
+    .trig { stroke-dasharray: 2 5; stroke-linecap: round; }
+    .next { stroke-dasharray: 6 5; }
+    .packet { fill: #0969da; }
+    @media (prefers-reduced-motion: reduce) { .packet { display: none; } }
+  </style>
+  <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#7d8b97"/></marker></defs>
+  <rect x="0.5" y="0.5" width="1039" height="625" rx="12" fill="#ffffff" stroke="#d0d7de"/>
+  <rect class="group" x="34" y="346" width="735" height="154" rx="14"/>
+  <text class="l" x="530" y="490" text-anchor="middle">Spark 4.1 + Delta Lake 4.1</text>
+  <path class="e trig" d="M145 68 V128"/>
+  <path class="e trig" d="M658 68 V128"/>
+  <path class="e trig" d="M50 44 H16 V423 H32"/>
+  <text class="l" x="154" y="102" text-anchor="start">runs every 10 min</text>
+  <text class="l" x="667" y="102" text-anchor="start">triggers</text>
+  <text class="l" transform="translate(31 250) rotate(-90)" text-anchor="middle">spark-submit</text>
+  <path class="e" d="M240 174 H305"/>
+  <path class="e" d="M497 174 H561"/>
+  <path class="e" d="M753 174 H818"/>
+  <text class="l" x="272" y="165" text-anchor="middle">bulk</text>
+  <text class="l" x="529" y="165" text-anchor="middle">ADBC</text>
+  <text class="l" x="785" y="165" text-anchor="middle">Parquet</text>
+  <path class="e" d="M402 262 V222"/>
+  <text class="l" x="411" y="246" text-anchor="start">HTTP writes</text>
+  <path class="e" d="M915 220 V328 H145 V374"/>
+  <text class="l" x="640" y="320" text-anchor="middle">only the files Bronze has not read yet</text>
+  <path class="e" d="M240 423 H305"/>
+  <path class="e" d="M497 423 H561"/>
+  <path class="e next" d="M753 423 H818"/>
+  <text class="l" x="272" y="414" text-anchor="middle">clean</text>
+  <text class="l" x="529" y="414" text-anchor="middle">model</text>
+  <text class="l" x="785" y="414" text-anchor="middle">SQL</text>
+  <path class="e" d="M145 470 V544"/>
+  <path class="e" d="M402 470 V544"/>
+  <path class="e" d="M658 470 V544"/>
+  <text class="l" x="154" y="526" text-anchor="start">writes Delta</text>
+  <path class="e" d="M753 576 H818"/>
+  <text class="l" x="785" y="567" text-anchor="middle">listed in</text>
+  <path class="e next" d="M915 470 V544"/>
+  <text class="l" x="906" y="526" text-anchor="end">looks up</text>
+  <circle class="packet" r="6" opacity="0"><set attributeName="opacity" to="1" begin="0s"/><animateMotion dur="15s" begin="-0s" repeatCount="indefinite" path="M145 174 H915 V328 H145 V423 H658"/></circle>
+  <circle class="packet" r="6" opacity="0"><set attributeName="opacity" to="1" begin="0s"/><animateMotion dur="15s" begin="-5s" repeatCount="indefinite" path="M145 174 H915 V328 H145 V423 H658"/></circle>
+  <circle class="packet" r="6" opacity="0"><set attributeName="opacity" to="1" begin="0s"/><animateMotion dur="15s" begin="-10s" repeatCount="indefinite" path="M145 174 H915 V328 H145 V423 H658"/></circle>
+  <rect class="node" x="50" y="20" width="960" height="48" rx="10"/>
+  <text class="t" x="66" y="50">Airflow</text>
+  <text class="s" x="136" y="49">orchestrates the seeders, the ingestion and every Spark job</text>
+  <text class="s" x="994" y="49" text-anchor="end">data contracts gate each seeder run</text>
+  <rect class="node" x="50" y="128" width="190" height="92" rx="10"/>
+  <text class="t" x="66" y="159">Seeders</text>
+  <text class="s" x="66" y="182">31 tables, real foreign keys</text>
+  <text class="s" x="66" y="201">5–10% injected chaos</text>
+  <rect class="node" x="307" y="128" width="190" height="92" rx="10"/>
+  <text class="t" x="323" y="159">PostgreSQL 16</text>
+  <text class="s" x="323" y="182">OLTP, 7 domain schemas</text>
+  <text class="s" x="323" y="201">~1 billion rows</text>
+  <rect class="node" x="563" y="128" width="190" height="92" rx="10"/>
+  <text class="t" x="579" y="159">Ingestion</text>
+  <text class="s" x="579" y="182">incremental, by watermark</text>
+  <text class="s" x="579" y="201">types from the catalog</text>
+  <rect class="node store" x="820" y="128" width="190" height="92" rx="10"/>
+  <text class="t" x="836" y="159">MinIO landing</text>
+  <text class="s" x="836" y="182">raw Parquet + manifest</text>
+  <text class="s" x="836" y="201">one folder per load day</text>
+  <rect class="node" x="307" y="262" width="190" height="42" rx="10"/>
+  <text class="t" x="323" y="288">FastAPI dbapi</text>
+  <rect class="node" x="50" y="376" width="190" height="94" rx="10"/>
+  <circle cx="71" cy="401" r="5.5" fill="#b06a2c"/>
+  <text class="t" x="84" y="407">Bronze</text>
+  <text class="s" x="66" y="430">append-only, as landed</text>
+  <text class="s" x="66" y="449">audit and lineage columns</text>
+  <rect class="node" x="307" y="376" width="190" height="94" rx="10"/>
+  <circle cx="328" cy="401" r="5.5" fill="#7d8b99"/>
+  <text class="t" x="341" y="407">Silver</text>
+  <text class="s" x="323" y="430">typed and deduplicated</text>
+  <text class="s" x="323" y="449">MERGE and SCD type 2</text>
+  <rect class="node" x="563" y="376" width="190" height="94" rx="10"/>
+  <circle cx="584" cy="401" r="5.5" fill="#b8921a"/>
+  <text class="t" x="597" y="407">Gold</text>
+  <text class="s" x="579" y="430">customer, seller and</text>
+  <text class="s" x="579" y="449">employee profiles</text>
+  <rect class="node plan" x="820" y="376" width="190" height="94" rx="10"/>
+  <text class="t" x="836" y="407">Spark Thrift Server</text>
+  <text class="s" x="836" y="430">JDBC/ODBC to Power BI</text>
+  <text class="s" x="836" y="449">planned</text>
+  <rect class="node store" x="50" y="546" width="703" height="60" rx="10"/>
+  <text class="t" x="66" y="577">MinIO deltadw</text>
+  <text class="s" x="66" y="595">Delta tables in nexomart/bronze.db, silver.db and gold.db</text>
+  <rect class="node store" x="820" y="546" width="190" height="60" rx="10"/>
+  <text class="t" x="836" y="577">Hive Metastore</text>
+  <text class="s" x="836" y="595">catalog of every table</text>
+</svg>

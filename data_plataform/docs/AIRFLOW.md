@@ -100,7 +100,7 @@ chains a full run end to end:
 
 ```
 start -> seed_postgres -> pg_landing -> pg_bronze -> pg_silver
-      -> pg_gold -> trino_validate -> dbt_run -> dbt_test -> end
+      -> pg_gold -> dbt_run -> dbt_test -> end
 ```
 
 `pg_gold` runs via `SparkSubmitOperator` in client mode, with the driver on `airflow_worker`, and

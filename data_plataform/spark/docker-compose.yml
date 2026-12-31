@@ -109,7 +109,8 @@ services:
       - ../spark/src:/dockervol/spark/src:ro
       - ./conf:/opt/spark/driver-conf:ro
 
-    cpus: "2.0"
+    # Several drivers share this container (one per running Spark task); 2 cores were saturated.
+    cpus: "4.0"
     mem_limit: 6g
 
     ports:
@@ -138,11 +139,11 @@ services:
       - SPARK_WORKER_MEMORY=${SPARK_WORKER_MEMORY}
       - PYTHONPATH=/opt/spark/python:/opt/spark/python/lib/py4j-*.zip:/opt/spark/jobs:/dockervol/configs
 
-    # Sized to fit 3 replicas (docker compose up -d --scale spark-worker=3) within a
-    # 24-core / 54GB Docker budget, leaving room for the rest of the stack (Postgres,
-    # MinIO, Hive Metastore, Trino, Airflow, dbapi). Smaller, more numerous workers are
-    # also better for tuning exercises: they force real shuffle/spill instead of a
-    # single giant worker solving everything in local memory.
+    # Sized to run 3 replicas (WORKERS in the Makefile) = 15 cores / 36GB of executor heap
+    # within a 24-core / 54GB Docker budget. The mem_limit values of the whole stack add up to
+    # more than the machine has: this works because Postgres and MinIO mostly hold page cache,
+    # which the kernel reclaims. Do not add a fourth worker at this size. One executor (5 cores /
+    # 12g) fills a worker, so spark.cores.max on the DAG tasks goes in multiples of 5.
     # Adjust SPARK_WORKER_CORES/MEMORY in configs/secrets.env, not here.
     cpus: "${SPARK_WORKER_CORES}"
     mem_limit: ${SPARK_WORKER_MEM_LIMIT}

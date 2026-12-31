@@ -10,7 +10,7 @@ Run: uv run python3 diagram.py
 from diagrams import Cluster, Diagram, Edge
 from diagrams.aws.storage import S3
 from diagrams.generic.blank import Blank
-from diagrams.onprem.analytics import Dbt, PowerBI, Spark, Superset, Trino
+from diagrams.onprem.analytics import Dbt, PowerBI, Spark, Superset
 from diagrams.onprem.analytics import Flink as GreatExpectations
 from diagrams.onprem.database import PostgreSQL
 from diagrams.onprem.inmemory import Redis
@@ -150,12 +150,12 @@ with Diagram(
             gold = S3("Gold\nDelta Marts")
             landing >> E() >> bronze >> E() >> silver >> E() >> gold
 
-    # ── Stage 6: Query Federation · CQRS ★ ────────────────────────────────────
+    # ── Stage 6: SQL endpoint · CQRS ★ ────────────────────────────────────
     with Cluster("⑥ CQRS  ·  Read Path  ★", graph_attr=C_GOLD):
-        trino = Trino(
-            "Trino  ·  Federated SQL · OLAP\n"
-            "Catalogs: Delta Lake · PostgreSQL\n"
-            "Write path: PostgreSQL   Read: Delta"
+        thrift = Spark(
+            "Spark Thrift Server ★\n"
+            "SQL over JDBC / ODBC\n"
+            "Reads Gold (Delta) directly"
         )
 
     # ── Stage 7: Presentation ──────────────────────────────────────────────────
@@ -180,29 +180,26 @@ with Diagram(
     pg >> E("extract → Landing\n→ Spark ETL") >> spark
 
     # 4 → 5
-    spark >> E("write Iceberg\nbronze · silver") >> bronze
+    spark >> E("write Delta\nbronze · silver") >> bronze
 
     # Within stage 5: silver → dbt → gold (already connected inside cluster)
     silver >> E("source") >> dbt
     dbt >> E("materialize") >> gold
 
     # 5 → 6
-    gold >> EP("OLAP reads\n· Iceberg") >> trino
+    gold >> EP("OLAP reads\n· Delta") >> thrift
 
     # 6 → 7
-    trino >> EP() >> superset
-    trino >> EP() >> powerbi
-    trino >> EP() >> ml
-    trino >> EP() >> analysts
+    thrift >> EP() >> superset
+    thrift >> EP() >> powerbi
+    thrift >> EP() >> ml
+    thrift >> EP() >> analysts
 
     # GE validates silver
     ge >> EQ("validate &\nquarantine") >> silver
 
     # Seeders also publish
     seeders >> EK("publish bulk") >> kafka
-
-    # CQRS: federated OLTP reads
-    pg >> EP("federated\nOLTP") >> trino
 
 
 print("✅  Pipeline diagram: data_platform_pipeline.png")
@@ -284,7 +281,6 @@ with Diagram(
     airflow >> EA("Sensors") >> op_sensor
     airflow >> EQ("OpenLineage events") >> marquez
     op_bash >> EQ("OpenLineage events") >> marquez
-    uc >> EC("Delta catalog ops") >> marquez
 
 
 print("✅  Support diagram:   data_platform_support.png")

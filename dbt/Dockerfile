@@ -31,9 +31,9 @@ RUN useradd -m -s /bin/bash dbt && \
     echo "dbt:dbt" | chpasswd && \
     echo "dbt ALL=(ALL) NOPASSWD:ALL" >> /etc/sudoers
 
-# 4. Instalar o dbt e o adaptador Trino
+# 4. Instalar o dbt
 RUN pip install --no-cache-dir --upgrade pip && \
-    pip install --no-cache-dir dbt-core dbt-trino dbt-postgres
+    pip install --no-cache-dir dbt-core dbt-postgres
 
 # 5. Preparar o diretório de trabalho
 WORKDIR /usr/app/dbt
