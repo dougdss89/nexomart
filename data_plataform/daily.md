@@ -7,7 +7,7 @@ Sources: `git log`, `docs/INCIDENTS.md`, and
 the working notes kept across sessions. Dates before 2026-01 come from commit
 dates and messages only, so they carry less detail.
 
-Last updated: 2026-12-25. Branch: `devbranch`.
+Last updated: 2026-12-31. Branch: `devbranch`.
 
 Legend: **Done** = shipped or verified live. **Mistake** = something that went
 wrong. **Lesson** = what to do differently. **Open** = not finished.
@@ -1055,6 +1055,64 @@ by the user from code shown in the chat.
     writer;
   - the four name-fix commits on the purchase, product, warehouse and sales branches are still local.
 
+### 2026-12-26 to 2026-12-27: ADBC ingestion, 3 bigger Spark workers, README
+
+- **ADBC ingestion (PR #78 dev, #82 main):** the landing reader moved from psycopg2 + pandas to ADBC +
+  pyarrow. Column types now come from the Postgres catalog, so `numeric(19,4)` always lands as
+  `decimal(19,4)`. This fixes the cause of the decimal drift found on 2026-12-24. `--chunksize` is gone,
+  because ADBC does not use it.
+- **Measured** (median, Postgres to Parquet, no MinIO upload, 500k rows):
+
+  | Table | Before | ADBC + pyarrow |
+  |---|---|---|
+  | `sales.salesorder` | 9.49 s / 2,028 MB | 4.42 s / 947 MB |
+  | `marketing.dailyperformance` | 6.58 s / 1,185 MB | 2.15 s / 551 MB |
+
+- **Old and new files together:** the customer, seller and jobrole bronzes pin their decimals with
+  `schema_overrides`, and their six existing Bronze and Silver tables were widened to `decimal(19,4)`.
+- **Verified:** the jobrole, seller, customer and employee DAGs ran with no duplicate key in Silver or
+  Gold. A full `nexomart_ingestion_dag` run matched the manifest and the catalog on all 31 tables.
+- **Spark workers (PR #79 dev, #82 main):** 3 workers of 5 cores / 12 GB (15 cores / 36 GB) replace the 4
+  of 4 cores / 8 GB. One executor fills a worker, so `spark.cores.max` now goes in multiples of 5.
+- **README (PR #80 dev, #81 main):** NexoMart is presented with an animated architecture diagram.
+- **Open:** memory under a heavy job is not measured with the new workers. The sales, purchasing and
+  warehouse bronzes still need the `(19,4)` override on their numeric columns.
+
+### 2026-12-23 to 2026-12-31: product medallion pipeline (branch `feat/raw-product`)
+
+- **Status:** code complete and pushed (`04bcc26`). Only the transformers are in devbranch (PR #83:
+  `splitsku.py`, `unknownjsonkeys.py` and the `toDecimal.py` change); the bronzes, silvers, entrypoints
+  and DAGs are not merged. The pipeline has not run on the real stack yet.
+- **Bronze and Silver** for `product`, `productcategory`, `productmodel` and `productembedding`. All four
+  silvers use `DeltaMergeHistory` (SCD type 2). `productdetails` is parsed with a fixed DDL
+  (`domains/product/schema/schema.py`).
+- **New transformers:** `SplitSkuTransformer` splits the SKU into `sku_name` and `sku_id`.
+  `UnknownJsonKeysTransformer` records the JSON keys that the fixed DDL would drop in silence.
+- **DAGs:** `nexomart_product_product_dag`, `nexomart_productcategory_model_dag` and
+  `nexomart_product_productembedding_dag`, all with `schedule=None`, bronze then silver.
+- **Streaming DAG:** `STREAM_COUNT` goes from 100 to 1,000 rows per table per cycle.
+- **Bugs found in review on 2026-12-31, all fixed:**
+  - `nexomart_product_dag.py` did not import: `TaskGroup(...) as product` replaced the `product` partial.
+  - The category, model and embedding tasks pointed at entrypoints that do not exist
+    (`product_product_category_app.py` instead of `product_productcategory_app.py`).
+  - The `productmodel` entrypoint called the product silver, so the task could succeed without writing
+    `productmodel`. Two entrypoints also called `main()` twice.
+  - The model silver merged on `product_model_id` (the column is `productmodel_id`). The embedding silver
+    read `productembeddings` (the bronze is `productembedding`) and tracked `category_name`, which that
+    table does not have; it now tracks `source_data_hash`.
+  - Two errors that raised nothing: `ExtractSizeTransformer("size")` turned every size into "Not Available",
+    because it expects "Tam 36" and the JSON holds "36"; and `price`, `list_price` and `tax` stayed
+    `double`, because `NormalizeToDecimal` accepted only strings. It now accepts float and double too.
+- **Checked on `04bcc26`, in throwaway containers:** the 3 DAGs import and their 8 tasks point at existing
+  files; each entrypoint calls the right function once (ingestion functions stubbed); the 4 silvers run
+  twice in a row on local Spark with one sample row per table.
+- **Not verified / open:**
+  - the bronzes against the real landing, the writes to MinIO and the DAG runs (Airflow and Spark were
+    stopped);
+  - the PR of the rest of `feat/raw-product` into devbranch;
+  - the bronze name fixes on the purchasing, warehouse and sales branches are still local commits. The
+    product one (`d18eb56`) is pushed with this branch.
+
 ---
 
 ## 4. Mistakes that repeated
@@ -1079,6 +1137,7 @@ by the user from code shown in the chat.
 | Table names written from memory, not from the landing folders | 2026-12-24 | List the landing folders in MinIO before writing a bronze script; read and write the same `(schema, table)` |
 | Saying what the code uses without searching it | 2026-12-25 | `grep` for the class before claiming where it is used |
 | A check that cannot fail | 2026-12-24 | `count()` prunes columns; to reproduce a Parquet type error or test a DDL, read the column and run the flatten |
+| A transformer that skips a column in silence | 2026-12-24, 2026-12-31 | `ColumnValidator` ignores missing columns and unexpected types: check the type and a sample value of the output, not only that the job finished |
 
 ---
 
