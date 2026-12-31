@@ -4,8 +4,9 @@ from pyspark.sql import SparkSession
 
 from spark.src.common.run_config import add_conf_argument, parse_conf
 from spark.src.domains.product.bronze.raw_product_category import ingestion_product_category_raw
+from spark.src.domains.product.silver.product_category import ingestion_product_category_silver
 
-LAYERS = ("bronze",)
+LAYERS = ("bronze", "silver")
 
 
 def main() -> None:
@@ -20,7 +21,12 @@ def main() -> None:
         spark.conf.set(key, value)
 
     try:
-        result = ingestion_product_category_raw(spark)
+        if args.layer == "bronze":
+            result = ingestion_product_category_raw(spark)
+
+        elif args.layer == "silver":
+            result = ingestion_product_category_silver(spark)
+            
         print(f"[{args.layer}] {result}")
 
     finally:

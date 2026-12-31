@@ -13,6 +13,8 @@ from spark.src.transformers.totimestamp import NormalizeToTimestamp
 
 
 def ingestion_product_category_silver(spark: SparkSession) -> dict:
+    """Ingestion product_category data from raw to silver layer applying data transformations"""
+    
     reader = LoggingReader(IncrementalReader(DeltaTableReader(layer="bronze"), layer="silver"))
 
     validator = NoduplicateMergeKeysValidator()

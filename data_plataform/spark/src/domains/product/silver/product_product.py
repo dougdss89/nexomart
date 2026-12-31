@@ -21,6 +21,9 @@ from spark.src.transformers.unknownjsonkeys import UnknownJsonKeysTransformer
 
 
 def ingestion_product_product_silver(spark: SparkSession) -> dict:
+    
+    """Ingestion product data from raw to silver layer applying data transformations"""
+    
     reader = LoggingReader(IncrementalReader(DeltaTableReader(layer="bronze"), layer="silver"))
 
     validator = NoduplicateMergeKeysValidator()

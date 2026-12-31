@@ -9,6 +9,15 @@ from spark.src.transformers.metadata import MetadataTransformer
 
 
 def ingestion_product_embedding_raw(spark: SparkSession) -> dict:
+    """Landing -> Bronze for product.product_embedding.
+
+    Copies rows as-is (no source value is changed) and only adds lineage columns:
+    _ingested_at/_source_layer (Audit) and __metadata__/date_partition (Metadata).
+    The first run (no Bronze table yet) loads everything; later runs only load rows newer
+    than what Bronze already holds. Append-only, partitioned by date_partition.
+
+    Returns the writer result: {"status": ..., "table": ...}.
+    """
     reader = IncrementalReader(LoggingReader(ParquetLandingReader()))
 
     writer = LoggingWriter(
