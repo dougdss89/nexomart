@@ -153,10 +153,10 @@ That's data-company-grade sophistication. Candidates who know lineage automatica
 
 ```
 Write Path (Commands): FastAPI → Service → Repository → PostgreSQL → Kafka → Delta Lake
-Read  Path (Queries):  FastAPI → Query Service → Trino (federated SQL over Delta Lake)
+Read  Path (Queries):  FastAPI → Query Service → Spark Thrift Server (SQL over Delta Lake)
 ```
 
-Why this matters: today, if someone wants to query 50M `sales` records, the query goes straight to the OLTP PostgreSQL. With CQRS, analytical reads go to Trino over Delta Lake (OLAP) and writes go to PostgreSQL (OLTP). The project already has Trino, but no API endpoint uses it.
+Why this matters: today, if someone wants to query 50M `sales` records, the query goes straight to the OLTP PostgreSQL. With CQRS, analytical reads go to Spark SQL over Delta Lake (OLAP) and writes go to PostgreSQL (OLTP). The Spark Thrift Server ships in the project image, but no API endpoint uses it.
 
 ---
 
@@ -267,7 +267,7 @@ On top of that, **pre-commit hooks** with `ruff`, `mypy`, `detect-secrets`, and 
 **Lucas:** To close out the debate, I want to talk about what sets this portfolio apart from 95% of GitHub projects:
 
 1. **README with visual architecture** — `diagram.py` exists but the image doesn't show up in the README
-2. **Demo video / GIF** — show Airflow running, Trino querying, chaos engineering in action
+2. **Demo video / GIF** — show Airflow running, Spark SQL querying, chaos engineering in action
 3. **Unified Makefile** — `make start`, `make seed`, `make test`, `make stop` to make it easy to reproduce
 4. **Separate ARCHITECTURE.md** with architectural decisions (ADRs — Architecture Decision Records)
 5. **Badges in the README** — CI passing, coverage %, Python version, license
@@ -298,7 +298,7 @@ What makes a data engineering portfolio stand out isn't just technical complexit
 | 12 | Great Expectations integrated into the DAGs | INFRA | Medium | Medium | **P2** |
 | 13 | Prometheus + Grafana stack | INFRA | Medium | Medium | **P2** |
 | 14 | OpenTelemetry in the CLI seeders (no HTTP) | CLI | Medium | Medium | **P2** |
-| 15 | CQRS Read Path via Trino (query DAG) | INFRA | Medium | High | **P2** |
+| 15 | CQRS Read Path via Spark Thrift Server (query DAG) | INFRA | Medium | High | **P2** |
 | 16 | Cursor-based pagination in the routers | ONLINE | Low | Medium | **P3** |
 | 17 | Redis Cache-Aside for dimensions | ONLINE | Low | Medium | **P3** |
 | 18 | JWT Authentication in the routers | ONLINE | Low | Medium | **P3** |
@@ -627,7 +627,7 @@ chaos_injection_rate = meter.create_gauge("chaos_injection_rate", description="C
 ```
 dbt/
 ├── dbt_project.yml
-├── profiles.yml              # Points to Trino (Delta catalog) or PostgreSQL
+├── profiles.yml              # Points to the Spark Thrift Server (dbt-spark)
 ├── models/
 │   ├── staging/              # Basic cleanup — 1:1 with bronze Delta
 │   │   ├── stg_sales_orders.sql
@@ -946,13 +946,12 @@ start: network  ## Start all platform services
 	cd nessie    && docker-compose up -d
 	cd hive      && docker-compose up -d
 	cd spark     && docker-compose up -d
-	cd trino     && docker-compose up -d
 	cd airflow   && docker-compose up -d
 	cd kafka     && docker-compose up -d
-	@echo "✅ All services started. Airflow: http://localhost:8181 | Kafka UI: http://localhost:8082 | Trino: http://localhost:8070"
+	@echo "✅ All services started. Airflow: http://localhost:8181 | Kafka UI: http://localhost:8082"
 
 stop:  ## Stop all platform services
-	for svc in airflow kafka spark trino hive nessie minio postgres; do \
+	for svc in airflow kafka spark hive nessie minio postgres; do \
 		cd $$svc && docker-compose down && cd ..; \
 	done
 
@@ -987,16 +986,16 @@ diagram:  ## Regenerate architecture diagram
 
 ---
 
-### SPEC-10: CQRS — Read Path via Trino
+### SPEC-10: CQRS — Read Path via Spark Thrift Server
 
-**Objective**: Separate analytical reads from OLTP PostgreSQL, using Trino over Delta Lake for heavy queries.
+**Objective**: Separate analytical reads from OLTP PostgreSQL, using the Spark Thrift Server over Delta Lake for heavy queries.
 
 **`dbapi/api/routers/analytics_router.py`**:
 
 ```python
 from fastapi import APIRouter, Query, Depends
 from api.services.analytics_service import AnalyticsService
-from api.database.trino_connection import get_trino_conn
+from api.database.spark_connection import get_spark_conn
 
 router = APIRouter(prefix="/analytics", tags=["analytics"])
 
@@ -1006,28 +1005,27 @@ async def get_sales_summary(
     start_date: str = Query(..., description="YYYY-MM-DD"),
     end_date:   str = Query(..., description="YYYY-MM-DD"),
     granularity: str = Query("day", regex="^(day|week|month)$"),
-    conn = Depends(get_trino_conn)
+    conn = Depends(get_spark_conn)
 ):
     """
-    Analytical read via Trino over Iceberg — never touches the OLTP PostgreSQL.
+    Analytical read via Spark SQL over Delta Lake — never touches the OLTP PostgreSQL.
     Supports queries over billions of records with no impact on the transactional system.
     """
     return await AnalyticsService.sales_summary(conn, start_date, end_date, granularity)
 ```
 
-**`dbapi/api/database/trino_connection.py`**:
+**`dbapi/api/database/spark_connection.py`**:
 
 ```python
-from trino.dbapi import connect
+from pyhive.hive import connect
 from api.config.settings import settings
 
-def get_trino_conn():
+def get_spark_conn():
     conn = connect(
-        host=settings.TRINO_HOST,
-        port=settings.TRINO_PORT,
-        user=settings.TRINO_USER,
-        catalog="iceberg",
-        schema="sales",
+        host=settings.SPARK_THRIFT_HOST,
+        port=settings.SPARK_THRIFT_PORT,
+        username=settings.SPARK_THRIFT_USER,
+        database="nexomart_gold",
     )
     try:
         yield conn
@@ -1064,7 +1062,7 @@ Create a `docs/adr/` folder with documented architectural decisions:
 | ADR-003 | Chaos Engineering as a data quality strategy | Accepted |
 | ADR-004 | Kafka as a buffer layer between the API and storage | Proposed |
 | ADR-005 | Outbox Pattern for exactly-once guarantees with Kafka | Proposed |
-| ADR-006 | CQRS with Trino to separate read/write paths | Proposed |
+| ADR-006 | CQRS with Spark SQL to separate read/write paths | Proposed |
 | ADR-007 | dbt as the silver → gold transformation layer | Proposed |
 | ADR-008 | OpenLineage for lineage traceability | Proposed |
 
@@ -1076,7 +1074,7 @@ Create a `docs/adr/` folder with documented architectural decisions:
 
 1. **3-layer architecture** (Repository → Service → Router) — clean, disciplined implementation
 2. **Chaos Engineering** with 35+ strategies — a real portfolio differentiator
-3. **Delta Lake + Hive Metastore + Trino** — a lakehouse stack aligned with Databricks and market standards
+3. **Delta Lake + Hive Metastore + Spark** — a lakehouse stack aligned with Databricks and market standards
 4. **Universal AuditMixin** — good record-traceability practice
 5. **Bulk insert with no for-loops** — demonstrates performance-at-scale knowledge
 

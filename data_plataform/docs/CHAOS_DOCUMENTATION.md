@@ -1960,7 +1960,7 @@ HAVING MAX(poh.order_date) < NOW() - INTERVAL '90 days'
    - Add argparse to control chaos_rate
 
 4. **Implement Data Quality dashboards**:
-   - Integrate with Trino for analytical queries
+   - Query with Spark SQL
    - Create materialized views with quality metrics
    - Airflow alerts when anomalies exceed thresholds
 
@@ -1980,11 +1980,11 @@ HAVING MAX(poh.order_date) < NOW() - INTERVAL '90 days'
 
 8. **Future architecture: Silver Corrections + Quarantine + Great Expectations** (planned, not yet implemented — recorded here as a starting point):
    - **Where it runs**: Spark, in the same style as the jobs already in `spark/jobs/silver_layer_advworks_scripts/`. No new service — Great Expectations goes in as one more step inside the Silver job itself, using GX's Spark execution engine.
-   - **Pipeline per domain**: (1) reads Bronze; (2) runs a suite of Expectations — each rule already documented in sections 3.5 to 3.11 of this file (with a ready-made "Detection" query) becomes an `Expectation`; (3) rows that pass move on to normal Silver transformation; (4) rows that fail go to a **quarantine table** (same structure + audit columns `dq_rule_id`, `dq_failure_reason`, `quarantined_at`), living in the same Iceberg lakehouse as Silver (e.g. `nexomart.quarantine.<table>`), not in Postgres — that way Trino can already see it without needing another source.
+   - **Pipeline per domain**: (1) reads Bronze; (2) runs a suite of Expectations — each rule already documented in sections 3.5 to 3.11 of this file (with a ready-made "Detection" query) becomes an `Expectation`; (3) rows that pass move on to normal Silver transformation; (4) rows that fail go to a **quarantine table** (same structure + audit columns `dq_rule_id`, `dq_failure_reason`, `quarantined_at`), living in the same Iceberg lakehouse as Silver (e.g. `nexomart.quarantine.<table>`), not in Postgres — that way Spark SQL can already see it without needing another source.
    - **Correction job**: a registry of functions (same spirit as `dbapi/api/seeder/chaos/`, but for correction instead of injection) — one function per rule, each with an `auto_fix` policy (objectively safe normalizations: trim, uppercase, cast, clamp) or `flag_only` (sensitive financial data — never auto-correct, only flag for human review, per the policy already described in each 3.x section of this document). Reads from quarantine, applies the correction when `auto_fix=True`, and does a **MERGE** (never append) back into Silver, "promoting" the row.
    - **Late-arriving / dynamic backfill**: the MERGE key is always the table's natural key (e.g. `(ad_id, date_ref)` in marketing, not a load ID), and the job runs over a **configurable moving window** (e.g. the last 7-15 days), never just "yesterday". This makes the same routine job also work as automatic backfill when a correction/late-arriving record shows up — no separate "backfill mode" needed.
    - **Agreed initial scope**: prototype this full chain (read → GX → quarantine → correction → MERGE) end to end in **one domain first** (candidate: `marketing`, since it already has the most detailed detection queries in section 3.6) before generalizing to the other 5 domains.
-   - **Open, not blocking the start**: whether the post-Silver path is Gold → Trino → Postgres (for Power BI) or Power BI connecting directly to Gold. That decision is independent of the Bronze→Silver+quarantine work above.
+   - **Post-Gold path (decided 2026-12-25)**: Power BI reads Gold directly through the Spark Thrift Server, with no serving copy in Postgres. This is independent of the Bronze→Silver+quarantine work above.
 
 ---
 

@@ -50,9 +50,9 @@ A empresa opera com um banco OLTP PostgreSQL maduro, mas enfrenta um problema cl
 - O Spark deve ler do PostgreSQL (OLTP) e escrever em Delta Lake (OLAP) via camadas Bronze/Silver/Gold
 - O processamento deve suportar Structured Streaming para cenários near-real-time
 
-#### RF-05: Federação de Consultas
-- Analistas devem consultar dados via SQL padrão usando Apache Trino
-- O Trino deve federar dados do Delta Lake (MinIO/Unity Catalog OSS), PostgreSQL e futuras fontes
+#### RF-05: Acesso SQL e BI
+- Analistas devem consultar dados via SQL padrão usando Spark SQL
+- O Power BI deve ler a camada Gold (Delta Lake) diretamente pelo Spark Thrift Server, sem cópia em PostgreSQL
 - Queries analíticas devem retornar resultados em menos de 10s para volumes de 50M registros
 
 #### RF-06: Qualidade de Dados e Chaos Engineering
@@ -95,8 +95,8 @@ A empresa opera com um banco OLTP PostgreSQL maduro, mas enfrenta um problema cl
 │              ARMAZENAMENTO ANALÍTICO                      │
 │  Delta Lake + Unity Catalog OSS (governança) + MinIO (S3) │
 ├──────────────────────────────────────────────────────────┤
-│               FEDERAÇÃO DE CONSULTAS                      │
-│                     Apache Trino                          │
+│                     ACESSO SQL & BI                      │
+│  Spark SQL / Spark Thrift Server (JDBC/ODBC) → Power BI  │
 └──────────────────────────────────────────────────────────┘
 ```
 
@@ -137,7 +137,7 @@ A empresa opera com um banco OLTP PostgreSQL maduro, mas enfrenta um problema cl
 ```
 
 **Pontos obrigatórios:**
-- Mostrar o diagrama `data_platform_architecture.png` (visão geral da stack)
+- Mostrar o diagrama `data_platform_pipeline.png` (visão geral da stack)
 - Mostrar o `business_db.png` (esquema OLTP do NexoMart)
 - Demonstrar brevemente o terminal com Docker Compose subindo para mostrar que funciona
 - Frase de posicionamento do canal: *"Este canal é para engenheiros de dados que querem construir uma plataforma moderna, open-source e production-like do zero, sem depender de cloud proprietária."*
@@ -444,7 +444,7 @@ O PostgreSQL tem features que justificam cobertura dedicada porque são diferenc
 | Tarefa | Artefatos | Status |
 |---|---|---|
 | Schema OLTP completo | `business_db.sql`, `business_db.png` | ✅ Pronto |
-| Diagrama de arquitetura | `data_platform_architecture.png` | ✅ Pronto |
+| Diagrama de arquitetura | `data_platform_pipeline.png` | ✅ Pronto |
 | Modelos SQLAlchemy (7 domínios) | `dbapi/api/models/` | ✅ Pronto |
 | AuditMixin e Base | `dbapi/api/config/base.py` | ✅ Pronto |
 | Configuração Docker Compose (todos os serviços) | `docker-compose.yml` por serviço | ✅ Pronto |

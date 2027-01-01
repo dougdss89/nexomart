@@ -8,7 +8,7 @@ domain: person
 
 description:
   purpose: >
-    Customer dimension, current state, ready for consumption via Trino/BI.
+    Customer dimension, current state, ready for consumption via Spark SQL/BI.
   limitations: >
     NOT YET IMPLEMENTED — contract written before the job (contract-first),
     same rationale as silver_contract/person/customer.yml.
@@ -22,12 +22,12 @@ team:
       role: Owner
 
 servers:
-  - server: nexomart-trino
-    type: trino
-    host: trino-coordinator
-    port: 8080
-    catalog: nexomart          # see trino/catalog/nexomart.properties
-    schema: gold_person
+  - server: nexomart-delta
+    type: custom                  # Delta table, read through Spark SQL / Spark Thrift Server
+    catalog: spark_catalog
+    schema: nexomart_gold
+    format: delta
+    location: s3a://deltadw/nexomart/gold.db/
     customProperties:
       - property: table
         value: dim_customer
@@ -38,7 +38,7 @@ schema:
   - id: dim_customer
     name: dim_customer
     physicalType: table
-    description: "Customer dimension, current state, ready for consumption via Trino/BI."
+    description: "Customer dimension, current state, ready for consumption via Spark SQL/BI."
     dataGranularityDescription: "one row per customer_id, current state (is_current=true from silver's SCD2)"
 
     customProperties:
@@ -130,7 +130,7 @@ schema:
 support:
   - channel: data-engineering@nexomart.internal
     tool: email
-  - channel: "Trino ad-hoc queries (trino/catalog/nexomart.properties)"
+  - channel: "Spark SQL ad-hoc queries"
     description: "Primary consumer channel today."
   - channel: "BI dashboards"
     description: "Consumer channel — to be defined."

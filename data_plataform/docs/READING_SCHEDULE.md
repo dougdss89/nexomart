@@ -74,7 +74,7 @@ CADENCE: rotate pillars week to week — never spend more than 2 weeks
 | Apache Spark (local) | Amazon EMR / EMR Serverless | High |
 | Apache Kafka (local) | Amazon MSK | Direct |
 | Apache Airflow (local) | Amazon MWAA | Direct |
-| Trino | Amazon Athena v3 | High — Athena uses Trino |
+| Spark SQL / Thrift Server | Amazon Athena v3 | Conceptual — SQL over the lake, different engine |
 | Hive Metastore | AWS Glue Data Catalog | Direct |
 | Iceberg on MinIO | Iceberg on S3 + Glue Catalog | Native in Athena v3 |
 | Local FastAPI | ECS Fargate / Lambda | Architectural |
@@ -115,7 +115,7 @@ CADENCE: rotate pillars week to week — never spend more than 2 weeks
 | 1 | Data lake on S3 (landing/bronze/silver/gold) | S3, Glue Catalog, Lake Formation, IAM |
 | 2 | PostgreSQL → RDS Aurora (migration) | RDS, DMS, VPC, Security Groups |
 | 3 | Spark jobs → Glue or EMR Serverless | Glue, EMR, IAM roles, S3 |
-| 4 | Athena as Trino (federated Iceberg queries) | Athena, S3, Glue Catalog |
+| 4 | Athena for SQL over the lake (Iceberg queries) | Athena, S3, Glue Catalog |
 | 5 | Local Airflow → MWAA | MWAA, S3, VPC, IAM |
 | 6 | Local Kafka → MSK | MSK, VPC, Lambda, IAM |
 | 7 | Monitoring | CloudWatch, X-Ray, SNS, Cost Explorer |
@@ -234,7 +234,7 @@ CADENCE: rotate pillars week to week — never spend more than 2 weeks
 | Unity Catalog (Databricks) | Associate / Professional | Governance + lineage + fine-grained access | Adopting the managed version |
 | Delta Live Tables (DLT) | Associate / Professional | Declarative pipelines with built-in quality | Replaces Airflow + Spark jobs |
 | Auto Loader | Associate | Incremental ingestion from S3/ADLS with schema evolution | Replaces landing jobs |
-| Databricks SQL | Associate | SQL warehouse over Delta/Iceberg | Replaces local Trino |
+| Databricks SQL | Associate | SQL warehouse over Delta/Iceberg | Replaces the local Spark Thrift Server |
 | MLflow | Associate / Professional | Tracking, Model Registry, and serving | NexoMart's AI layer |
 | Databricks Workflows | Professional | Native multi-task orchestration | Replaces Airflow DAGs |
 | Liquid Clustering | Professional | Adaptive partitioning (replaces manual Z-Order) | Gold layer optimization |
@@ -304,7 +304,7 @@ The Associate validates that you know the platform and can build working pipelin
 ## Pillar 3 — Python + SQL
 
 **Professional goal**: write data-platform Python code — fluent, typed, tested
-**SQL goal**: master analytical SQL — window functions, CTEs, optimization, and the Spark/Trino dialects
+**SQL goal**: master analytical SQL — window functions, CTEs, optimization, and the Spark SQL dialect
 
 ### Python — Subtopics
 
@@ -353,7 +353,7 @@ treatment second. Read in thematic blocks, not chapter-by-chapter in parallel.
 
 | Concept | Where you practice it | Current level |
 |----------|-------------|-------------|
-| Window Functions (ROW_NUMBER, LAG, LEAD, NTILE, SUM OVER) | Trino + Spark SQL + PostgreSQL | Partial — go deeper |
+| Window Functions (ROW_NUMBER, LAG, LEAD, NTILE, SUM OVER) | Spark SQL + PostgreSQL | Partial — go deeper |
 | CTEs and recursive CTEs | Category hierarchy, trees | Partial |
 | Materialized Views | PostgreSQL + Redshift | Basic |
 | Query optimization (EXPLAIN, execution plans) | PostgreSQL EXPLAIN ANALYZE | Partial |
@@ -379,7 +379,6 @@ treatment second. Read in thematic blocks, not chapter-by-chapter in parallel.
 | Tests (not_null, unique, relationships) | Automated data quality |
 | Lineage graph | Visualizes the end-to-end data flow |
 | dbt + Spark (dbt-spark) | Runs on Databricks or EMR |
-| dbt + Trino (dbt-trino) | Runs on Athena or local Trino |
 
 ### Python + SQL Resources
 
@@ -527,7 +526,7 @@ When a reading directly grounds one of the other pillars (e.g., DDIA ch 3 → Sp
 | ADR-003 | Dimensional modeling (star schema) | Python + SQL | Kimball ch 1–4 |
 | ADR-004 | Kafka as a buffer between the API and storage | AWS / Databricks | DDIA ch 11 |
 | ADR-005 | Outbox Pattern for exactly-once with Kafka | Python + SQL | Khononov ch 10 |
-| ADR-006 | CQRS with Trino to separate read/write paths | AWS | Hard Parts ch 6 + 9 |
+| ADR-006 | CQRS with Spark SQL to separate read/write paths | AWS | Hard Parts ch 6 + 9 |
 | ADR-007 | 3-layer architecture (Repository/Service/Router) | Python + SQL | Evans Pt II + GoF |
 | ADR-008 | AWS deploy with IaC (Terraform) | AWS | DEA-C01 + Cantrill SAA-C03 |
 
