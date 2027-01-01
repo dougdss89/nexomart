@@ -20,9 +20,12 @@ F_VOLUMES := dockervol spark-logs spark-ivy-cache
 F_BIND_SRCS := $(foreach v,$(F_VOLUMES),$(CONTAINERS_DATA_DIR)/$(v)) $(MINIO_DATA_DIR)
 WSL_DISTRO  ?= $(WSL_DISTRO_NAME)
 
-.PHONY: init
-init: stage ## Cria a rede e os volumes Docker compartilhados (volumes bind no disco F:)
+.PHONY: network
+network: ## Cria a rede Docker compartilhada (hadoopcluster)
 	docker network create hadoopcluster  2>/dev/null || true
+
+.PHONY: init
+init: stage network ## Cria a rede e os volumes Docker compartilhados (volumes bind no disco F:)
 	@test -n "$(CONTAINERS_DATA_DIR)" || { echo "ERROR: CONTAINERS_DATA_DIR missing in $(SECRETS)"; exit 1; }
 	@for v in $(F_VOLUMES); do \
 	  docker volume inspect $$v >/dev/null 2>&1 || \
@@ -108,6 +111,11 @@ stage-postgres: check-postgres-disk ## Recria o staging de bind-mount do Docker 
 .PHONY: stage
 stage: stage-minio-f stage-postgres ## Recria o staging de bind-mount dos dois discos anexados tarde (minio-f + postgres-ssd)
 
+# Postgres does not use the minio-f disk, so it starts on its own, before any minio-f check.
+.PHONY: start-postgres
+start-postgres: stage-postgres ## Reinicia só o PostgreSQL (não precisa do disco F:)
+	$(COMPOSE) -f postgres/docker-compose.yml      start
+
 # ── Stack completa ───────────────────────────────────────────────────────────────
 .PHONY: up
 up: check-minio-disk check-postgres-disk init generate-confs build ## Sobe toda a stack em ordem de dependência (generate-confs antes do build)
@@ -164,10 +172,11 @@ stop: ## Só PARA os containers (sem remover) — mais rápido pra retomar depoi
 	-$(COMPOSE) -f postgres/docker-compose.yml      stop
 	@echo "✅  Containers parados (preservados — use \`make start\` pra retomar)."
 
+# start-postgres comes first on purpose: without the minio-f disk, Postgres still comes up and
+# make then stops at check-minio-disk, before the services that need that disk.
 .PHONY: start
-start: stage ## Reinicia os containers parados com `make stop` (sem recriar) — uso: make start WORKERS=2
+start: start-postgres stage-minio-f ## Reinicia os containers parados com `make stop` (sem recriar) — uso: make start WORKERS=2
 	@echo "▶  Reiniciando containers..."
-	$(COMPOSE) -f postgres/docker-compose.yml      start
 	$(COMPOSE) -f minio/docker-compose.yml         start
 	$(COMPOSE) -f hive/docker-compose.yml          start
 	@# `start` só reinicia containers que já existem — não cria réplicas novas. Pra
@@ -181,9 +190,8 @@ start: stage ## Reinicia os containers parados com `make stop` (sem recriar) —
 	@echo "✅  Stack reiniciada (spark-worker: $(WORKERS) réplica(s))."
 
 .PHONY: start-dev
-start-dev: stage ## Reinicia só o essencial de dev: postgres, minio, hive, airflow (sem spark/dbapi)
+start-dev: start-postgres stage-minio-f ## Reinicia só o essencial de dev: postgres, minio, hive, airflow (sem spark/dbapi)
 	@echo "▶  Reiniciando stack de dev (postgres · minio · hive · airflow)..."
-	$(COMPOSE) -f postgres/docker-compose.yml      start
 	$(COMPOSE) -f minio/docker-compose.yml         start
 	$(COMPOSE) -f hive/docker-compose.yml          start
 	$(COMPOSE) -f airflow/docker-compose.yaml      start
@@ -210,7 +218,7 @@ restart: ## Reinicia um container — uso: make restart s=spark-master
 # ── Serviços individuais ─────────────────────────────────────────────────────────
 .PHONY: up-postgres up-minio up-hive up-spark up-airflow up-dbapi
 
-up-postgres: check-postgres-disk init ## Sobe apenas PostgreSQL
+up-postgres: stage-postgres network ## Sobe apenas PostgreSQL (não precisa do disco F:)
 	$(COMPOSE) -f postgres/docker-compose.yml up -d --wait
 
 up-minio: check-minio-disk init ## Sobe apenas MinIO (+ provisionamento de buckets via minio-init)
