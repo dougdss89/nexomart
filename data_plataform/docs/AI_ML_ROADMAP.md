@@ -27,7 +27,7 @@ Doesn't depend on an LLM/GPU — it's classic ML, a tangible result, a good firs
 - **Sources**: `fact_sales` + `dim_date` + `dim_product` + `dim_promotion` + `dim_store` → new Gold table `gold_fact_sales_daily` (aggregation).
 - **Model**: **global** LightGBM/XGBoost (a single model trained across all product x store series together — the pattern that wins in retail-forecasting competitions like M5, because it shares learning across similar products). Simpler alternative to start with: Prophet or statsforecast (AutoARIMA/ETS) per series, easier to explain but without that shared learning.
 - **Where it runs**: Spark handles the heavy aggregation (Bronze/Silver → `gold_fact_sales_daily`); model training runs in pandas/single-node (once aggregated by day, the volume is no longer "big data" — an architecture decision worth stating explicitly: Spark for ETL, not for the whole ML pipeline).
-- **Output**: new Gold table `gold_demand_forecast` (product, store, date, predicted_qty, confidence_interval) — queryable via Trino/dbt like any other Gold table. This is the strong point for the portfolio: the AI forecast becomes a first-class table in the data platform again.
+- **Output**: new Gold table `gold_demand_forecast` (product, store, date, predicted_qty, confidence_interval) — queryable via Spark SQL like any other Gold table. This is the strong point for the portfolio: the AI forecast becomes a first-class table in the data platform again.
 - **Orchestration**: new Airflow DAG, same pattern as `dimbuyer_dag.py`/`iceberg_dag.py` — a weekly retrain DAG, a daily inference DAG.
 - **Evaluation**: **temporal** split (never random — it leaks future information). WAPE/MAPE metric per product category, compared against a naive baseline (repeat last week's demand).
 
@@ -38,7 +38,7 @@ Doesn't depend on an LLM/GPU — it's classic ML, a tangible result, a good firs
 - Enable `CREATE EXTENSION vector` in Postgres, generate real embeddings (currently only mocked) for `product.productembedding.description_vector`.
 - Local embedding model via Ollama (e.g. `nomic-embed-text`, 768 dim — note: would require migrating the column, currently at 1536) or an external API.
 - Natural-language search over the catalog ("red bike for trails") via `<=>` (cosine distance) in pgvector.
-- Possible extension: **text-to-SQL over Gold** (Delta/Trino) — user asks in Portuguese, a small model generates SQL against `nexomart` (Gold). Uses the whole stack (Spark, Delta, Trino) — good for an architectural demo.
+- Possible extension: **text-to-SQL over Gold** (Delta/Spark SQL) — user asks in Portuguese, a small model generates SQL against `nexomart` (Gold). Uses the whole stack (Spark, Delta, Spark Thrift Server) — good for an architectural demo.
 
 ### 3. Secondary ideas (backlog, no detailed design yet)
 

@@ -1,5 +1,5 @@
 # ============================================================================
-# TEMPLATE — gold layer contract (dimensional, consumed by Trino/BI)
+# TEMPLATE — gold layer contract (dimensional, consumed by BI through Spark SQL)
 # Real ODCS v3.1.0 (https://bitol-io.github.io/open-data-contract-standard/v3.1.0/).
 # Copy to <schema>/<table>.yml and fill in.
 # ============================================================================
@@ -15,7 +15,7 @@ domain: <schema>
 description:
   purpose: >
     Final business shape: what a consumer (BI, analyst, another team) sees
-    when querying this table via Trino. This is the layer with the highest
+    when querying this table via Spark SQL. This is the layer with the highest
     cost of breaking contract — it has consumers outside the data team.
 
 tags: []
@@ -27,15 +27,15 @@ team:
       role: Owner
 
 servers:
-  - server: nexomart-trino
-    type: trino
-    host: trino-coordinator
-    port: 8080
-    catalog: <Trino catalog — see trino/catalog/*.properties>
-    schema: gold_<schema>
+  - server: nexomart-delta
+    type: custom                  # Delta table, read through Spark SQL / Spark Thrift Server
+    catalog: spark_catalog
+    schema: nexomart_gold
+    format: delta
+    location: s3a://deltadw/nexomart/gold.db/
     customProperties:
       - property: table
-        value: <table>
+        value: <schema>_<table>
       - property: job
         value: spark/jobs/nexomart/gold/<schema>/<file>.py
 
@@ -77,7 +77,7 @@ schema:
 support:
   - channel: <your email or channel>
     tool: email
-  - channel: "<e.g. Trino ad-hoc queries, BI dashboard name>"
+  - channel: "<e.g. Spark SQL ad-hoc queries, BI dashboard name>"
     description: "Consumer channel."
 
 customProperties:

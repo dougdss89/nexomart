@@ -72,6 +72,18 @@ predates `AuditMixin` and hits this path.
 Code: `dbapi/api/seeder/ingestions/ingestion_common.py` — `get_watermark()`, `set_watermark()`,
 `_ensure_watermark_table()`, `_has_audit_columns()`, and the changed `ingest_table()`.
 
+## Reads go over ADBC, with types from the catalog (2026-12-26)
+
+`ingest_table()` reads Arrow record batches over ADBC instead of a psycopg2 named cursor + pandas
+(the psycopg2/JSONB notes further down describe the previous reader). Values are the same; the Parquet
+types now come from the Postgres catalog (`_landing_columns()`), so `numeric(19,4)` always lands as
+`decimal(19,4)` instead of the narrowest precision that fits each run's rows.
+
+Consequence for Bronze: files written before this date hold narrower decimals (`decimal(8,4)`,
+`decimal(9,4)`...). Spark can't read both kinds together unless the job pins the type with
+`ParquetLandingReader(schema_overrides=...)`, and a Delta table created with the narrow type rejects
+the append until its column is widened (`delta.enableTypeWidening`).
+
 ## Landing path, unaffected by this change
 
 Still `nexomart/<schema>/<table>/<YYYY-MM-DD>/part-<run_ts>-NNNNN.parquet` (day-partitioned,

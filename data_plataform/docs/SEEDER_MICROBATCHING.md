@@ -326,7 +326,7 @@ same disk. Measured the disk itself first rather than assume it was just "slow":
 write via `dd` was **187MB/s**, a perfectly healthy number — so this isn't broken storage, it's
 under-tuned I/O settings (still at Postgres's HDD-era defaults: `effective_io_concurrency=1`,
 `random_page_cost=4`) plus real contention from concurrency, running on a Docker
-Desktop/WSL2-backed virtual disk shared with every other container in the stack (Trino, MinIO,
+Desktop/WSL2-backed virtual disk shared with every other container in the stack (MinIO,
 Spark, Hive, all three Airflow containers).
 
 **Fixes applied**:
