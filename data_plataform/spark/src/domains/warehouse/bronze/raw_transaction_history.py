@@ -14,8 +14,10 @@ def ingestion_transaction_history_raw(spark: SparkSession) -> dict:
     to raw layer applying some metadata transformations
     """
 
-    reader = IncrementalReader(LoggingReader(ParquetLandingReader(schema_overrides={"actual_cost": DecimalType(19,4)})))
-
+    reader = IncrementalReader(
+        LoggingReader(ParquetLandingReader(schema_overrides={"actual_cost": DecimalType(19, 4)}))
+    )
+    
     writer = LoggingWriter(
         DeltaTableWriter(
             spark_conf={

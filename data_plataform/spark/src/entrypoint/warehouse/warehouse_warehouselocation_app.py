@@ -3,7 +3,7 @@ import argparse
 from pyspark.sql import SparkSession
 
 from spark.src.common.run_config import add_conf_argument, parse_conf
-from spark.src.domains.warehouse.raw.raw_warehouse_location import ingestion_warehouse_location_raw
+from spark.src.domains.warehouse.bronze.raw_warehouse_location import ingestion_warehouse_location_raw
 from spark.src.domains.warehouse.silver.warehouse_location import ingestion_warehouse_location_silver
 
 LAYERS = ("bronze", "silver")

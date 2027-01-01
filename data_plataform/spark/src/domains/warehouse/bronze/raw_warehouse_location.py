@@ -1,5 +1,5 @@
 from pyspark.sql.session import SparkSession
-from pyspark.sql.types import LongType
+from pyspark.sql.types import DecimalType
 
 from spark.src.common.incremental_reader import IncrementalReader
 from spark.src.common.reader import LoggingReader, ParquetLandingReader
@@ -15,7 +15,14 @@ def ingestion_warehouse_location_raw(spark: SparkSession) -> dict:
     """
 
     reader = IncrementalReader(
-        LoggingReader(ParquetLandingReader(schema_overrides={"valid_to": LongType()}))
+        LoggingReader(
+            ParquetLandingReader(
+                schema_overrides={
+                    "costrate": DecimalType(19, 4),
+                    "availability": DecimalType(19, 4),
+                }
+            )
+        )
     )
 
     writer = LoggingWriter(

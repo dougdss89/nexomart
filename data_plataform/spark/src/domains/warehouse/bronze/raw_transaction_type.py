@@ -1,5 +1,5 @@
 from pyspark.sql.session import SparkSession
-from pyspark.sql.types import DecimalType
+from pyspark.sql.types import LongType
 
 from spark.src.common.incremental_reader import IncrementalReader
 from spark.src.common.reader import LoggingReader, ParquetLandingReader
@@ -13,12 +13,9 @@ def ingestion_transaction_type_raw(spark: SparkSession) -> dict:
     """Extracting data from Warehouse schema on landing layer
     to raw layer applying some metadata transformations
     """
-
-    reader = IncrementalReader(LoggingReader(ParquetLandingReader(schema_overrides=
-                                                                  {
-                                                                      "costrate": DecimalType(19,4),
-                                                                      "availability": DecimalType(19,4)
-                                                                  })))
+    reader = IncrementalReader(
+        LoggingReader(ParquetLandingReader(schema_overrides={"valid_to": LongType()}))
+    )
 
     writer = LoggingWriter(
         DeltaTableWriter(

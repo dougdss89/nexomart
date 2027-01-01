@@ -3,7 +3,7 @@ import argparse
 from pyspark.sql import SparkSession
 
 from spark.src.common.run_config import add_conf_argument, parse_conf
-from spark.src.domains.warehouse.raw.raw_transaction_history import ingestion_transaction_history_raw
+from spark.src.domains.warehouse.bronze.raw_transaction_history import ingestion_transaction_history_raw
 from spark.src.domains.warehouse.silver.transaction_history import ingestion_warehouse_transaction_history_silver
 
 LAYERS = ("bronze", "silver")
