@@ -26,6 +26,8 @@ def ingestion_warehouse_transaction_type_silver(spark: SparkSession) -> dict:
         DeltaMergeHistory(
             merge_keys=["transactiontype_id"],
             effective_column="updated_at",
+            valid_from_column="version_valid_from",
+            valid_to_column="version_valid_to",
             track_columns=[
                 "transaction_code",
                 "transaction_name",
@@ -79,4 +81,8 @@ def ingestion_warehouse_transaction_type_silver(spark: SparkSession) -> dict:
         )
     )
 
-    return writer.write(spark, df=df, layer="silver", schema="warehouse", table="transactiontype,")
+    return writer.write(spark, 
+                        df=df, 
+                        layer="silver", 
+                        schema="warehouse", 
+                        table="transactiontype",)

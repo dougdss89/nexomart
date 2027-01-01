@@ -1,4 +1,5 @@
 from pyspark.sql.session import SparkSession
+from pyspark.sql.types import LongType
 
 from spark.src.common.incremental_reader import IncrementalReader
 from spark.src.common.reader import LoggingReader, ParquetLandingReader
@@ -13,7 +14,9 @@ def ingestion_warehouse_location_raw(spark: SparkSession) -> dict:
     to raw layer applying some metadata transformations
     """
 
-    reader = IncrementalReader(LoggingReader(ParquetLandingReader()))
+    reader = IncrementalReader(
+        LoggingReader(ParquetLandingReader(schema_overrides={"valid_to": LongType()}))
+    )
 
     writer = LoggingWriter(
         DeltaTableWriter(

@@ -36,7 +36,6 @@ def ingestion_warehouse_location_silver(spark: SparkSession) -> dict:
             merge_keys=["warehouselocation_id"],
             effective_column="updated_at",
             track_columns=[
-                "transaction_code",
                 "warehousename",
                 "costrate",
                 "availability",
@@ -66,13 +65,13 @@ def ingestion_warehouse_location_silver(spark: SparkSession) -> dict:
             ),
             LoggingTransformer(
                 UnknownJsonKeysTransformer(
-                    "capabilities",
+                    "capabilities_raw",
                     expected_ddl=WAREHOUSE_CAPABILITIES_SCHEMA,
                 )
             ),
             LoggingTransformer(
                 UnknownJsonKeysTransformer(
-                    "geo_location",
+                    "geo_location_raw",
                     expected_ddl=WAREHOUSE_GEO_LOCATION_SCHEMA,
                 )
             ),
@@ -99,7 +98,8 @@ def ingestion_warehouse_location_silver(spark: SparkSession) -> dict:
                         "address",
                         "city_name",
                         "address_line",
-                        "state_province_namebin",
+                        "state_province_name",
+                        "bin",
                         "aisle",
                         "shelf",
                     ]

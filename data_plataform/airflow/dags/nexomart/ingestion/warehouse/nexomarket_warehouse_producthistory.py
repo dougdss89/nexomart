@@ -10,8 +10,8 @@ warehouse = partial(layer_task, "warehouse")
 
 # 3 workers x 5 cores x 12g: one executor fills a worker. cores.max in multiples of 5
 # splits the cluster: productinventory gets 2 workers, transactiontype gets the third.
-PRODUCTINVENTORY_CONF = {"spark.cores.max": "8"}
-TRANSACTIONTYPE_CONF = {"spark.cores.max": "2"}
+PRODUCTINVENTORY_CONF = {"spark.cores.max": "10"}
+TRANSACTIONTYPE_CONF = {"spark.cores.max": "5"}
 
 with DAG(
     dag_id="nexomart_warehouse_productinventory_dag",
@@ -57,8 +57,6 @@ with DAG(
         )
 
         transactiontype_bronze.set_downstream(transactiontype_silver)
-
-    gold = warehouse("productinventory", "gold", ["--reference-date", "{{ ds }}"])
 
     start.set_downstream([productinventory_bronze, transactiontype_bronze])
     end.set_upstream([productinventory_silver, transactiontype_silver])

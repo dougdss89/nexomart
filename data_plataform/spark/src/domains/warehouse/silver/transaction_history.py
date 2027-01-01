@@ -1,5 +1,3 @@
-from math import exp
-from asyncpg import NonUniqueKeysInAJsonObjectError
 from pyspark.sql.session import SparkSession
 
 from spark.src.common.incremental_reader import IncrementalReader
@@ -54,13 +52,13 @@ def ingestion_warehouse_transaction_history_silver(spark: SparkSession) -> dict:
             LoggingTransformer(KeepLatestTransformer(["transaction_id"])),
             LoggingTransformer(
                 ParseJsonTransformer(
-                    ["traceabilty_info"],
+                    ["traceability_info"],
                     schemas={"traceability_info": WAREHOUSE_TRACEABILITY_SCHEMA},
                 )
             ),
             LoggingTransformer(
                 UnknownJsonKeysTransformer(
-                    "traceability_info", expected_ddl=WAREHOUSE_TRACEABILITY_SCHEMA
+                    "traceability_info_raw", expected_ddl=WAREHOUSE_TRACEABILITY_SCHEMA
                 )
             ),
             LoggingTransformer(FlattenTransformer(["traceability_info"])),
@@ -77,7 +75,7 @@ def ingestion_warehouse_transaction_history_silver(spark: SparkSession) -> dict:
                 NormalizeToDecimal(
                     [
                         "actual_cost",
-                        "temp_at_scan",
+                        "iot_sensor_data_temp_at_scan",
                     ]
                 )
             ),
@@ -90,7 +88,7 @@ def ingestion_warehouse_transaction_history_silver(spark: SparkSession) -> dict:
         reader.read(
             spark,
             schema="warehouse",
-            table="transactioninventory",
+            table="transactionhistory",
         )
     )
 
@@ -98,6 +96,6 @@ def ingestion_warehouse_transaction_history_silver(spark: SparkSession) -> dict:
         spark,
         df=df,
         layer="silver",
-        schema="silver",
-        table="transactioninventory",
+        schema="warehouse",
+        table="transactionhistory",
     )

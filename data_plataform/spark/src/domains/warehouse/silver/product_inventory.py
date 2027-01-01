@@ -32,6 +32,8 @@ def ingestion_product_inventory_silver(spark: SparkSession) -> dict:
             track_columns=[
                 "bin_code",
                 "lot_number",
+                "quantity",
+                "last_restock_date",
             ],
             effective_column="updated_at",
             schema_evolution=True,
@@ -60,7 +62,7 @@ def ingestion_product_inventory_silver(spark: SparkSession) -> dict:
             ),
             LoggingTransformer(
                 UnknownJsonKeysTransformer(
-                    "attributes",
+                    "attributes_raw",
                     expected_ddl=WAREHOUSE_INVENTORY_ATTRIBUTES_SCHEMA,
                 )
             ),
