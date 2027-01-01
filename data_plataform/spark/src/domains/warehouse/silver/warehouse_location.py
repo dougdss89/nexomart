@@ -1,6 +1,5 @@
 from pyspark.sql.session import SparkSession
 
-from spark.jobs.advworks.silver_layer_advworks_scripts.advfact_sales import fillNullValues
 from spark.src.common.incremental_reader import IncrementalReader
 from spark.src.common.reader import DeltaTableReader, LoggingReader
 from spark.src.common.table_validator import NoduplicateMergeKeysValidator
