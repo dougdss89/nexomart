@@ -10,55 +10,73 @@ from spark.src.transformers.cleanstringcolumns import CleanStringsTransformer
 from spark.src.transformers.keeplatestkey import KeepLatestTransformer
 from spark.src.transformers.totimestamp import NormalizeToTimestamp
 
+
 def ingestion_warehouse_transaction_type_silver(spark: SparkSession) -> dict:
-    
-    """ 
-        Extract data from transactiontype bronze layer to silver
-        applying some data transformation, normalization and adding
-        metadata audit column
     """
-    
-    reader = LoggingReader(IncrementalReader(DeltaTableReader(layer= "bronze"), layer= "silver"))
-    
+    Extract data from transactiontype bronze layer to silver
+    applying some data transformation, normalization and adding
+    metadata audit column
+    """
+
+    reader = LoggingReader(IncrementalReader(DeltaTableReader(layer="bronze"), layer="silver"))
+
     validator = NoduplicateMergeKeysValidator()
-    
-    writer = LoggingWriter(DeltaMergeHistory(merge_keys=["transactiontype_id"],
-                                            effective_column= "updated_at",
-                                            track_columns=["transaction_code",
-                                                           "transaction_name",
-                                                           "description",
-                                                           "action_effect",],
-                                            cluster_by= ["transactiontype_id",
-                                                         "transaction_code",],
-                                            validator= validator,
-                                            schema_evolution= True,
-                                            spark_conf={
-                                                        "spark.databricks.delta.optimizeWrite.enabled": "true",
-                                                        "spark.databricks.delta.autoCompact.enabled": "true",
-                                                        "spark.databricks.delta.properties.defaults.enableDeletionVectors": "true",},
-                                        ))
-    
+
+    writer = LoggingWriter(
+        DeltaMergeHistory(
+            merge_keys=["transactiontype_id"],
+            effective_column="updated_at",
+            track_columns=[
+                "transaction_code",
+                "transaction_name",
+                "description",
+                "action_effect",
+            ],
+            cluster_by=[
+                "transactiontype_id",
+                "transaction_code",
+            ],
+            validator=validator,
+            schema_evolution=True,
+            spark_conf={
+                "spark.databricks.delta.optimizeWrite.enabled": "true",
+                "spark.databricks.delta.autoCompact.enabled": "true",
+                "spark.databricks.delta.properties.defaults.enableDeletionVectors": "true",
+            },
+        )
+    )
+
     transform = CompositeTransformer(
         [
             LoggingTransformer(KeepLatestTransformer(["transactiontype_id"])),
-            LoggingTransformer(CleanStringsTransformer(["transaction_name",
-                                                        "description",])),
-            LoggingTransformer(NormalizeToTimestamp(["valid_from",
-                                                     "valid_to",
-                                                     "created_at",
-                                                     "updated_at",])),
-            
-            LoggingTransformer(AuditTransformer(layer= "silver"))
-
+            LoggingTransformer(
+                CleanStringsTransformer(
+                    [
+                        "transaction_name",
+                        "description",
+                    ]
+                )
+            ),
+            LoggingTransformer(
+                NormalizeToTimestamp(
+                    [
+                        "valid_from",
+                        "valid_to",
+                        "created_at",
+                        "updated_at",
+                    ]
+                )
+            ),
+            LoggingTransformer(AuditTransformer(layer="silver")),
         ]
     )
-    
-    df = transform.transform(reader.read(spark,
-                                        schema= "warehouse",
-                                        table= "transactiontype",))
-    
-    return writer.write(spark,
-                        df = df,
-                        layer= "silver",
-                        schema= "warehouse",
-                        table= "transactiontype,")
+
+    df = transform.transform(
+        reader.read(
+            spark,
+            schema="warehouse",
+            table="transactiontype",
+        )
+    )
+
+    return writer.write(spark, df=df, layer="silver", schema="warehouse", table="transactiontype,")
