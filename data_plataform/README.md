@@ -202,6 +202,7 @@ make down        # stops AND REMOVES all containers in the stack
 make stop        # just STOPS containers (no removal) — faster to resume
 make start       # restarts containers stopped with `make stop` (no recreation)
 make start-dev   # only the essentials: postgres, minio, hive, airflow (no spark/dbapi)
+make start-postgres   # only Postgres; works without the minio-f disk
 make start WORKERS=2         # same as start, but with 2 spark-worker replicas instead of 3
 make scale-spark WORKERS=2   # scale spark-worker up/down without touching anything else
 make ps          # lists running containers with status and ports
@@ -501,7 +502,7 @@ docker exec minio ls /data
 make stage        # idempotent: stage-minio-f + stage-postgres
 ```
 
-This runs automatically as a prerequisite of `make init` (every `make up` / `make up-*`) and of `make start`. Implementation: `scripts/stage-minio-f.sh`.
+This runs automatically in `make init` (`make up` and the `make up-*` targets), `make start` and `make start-dev`. `make up-postgres` and `make start-postgres` only stage the Postgres disk, so they work with `minio-f` disconnected; `make start` and `make start-dev` bring Postgres up first and then stop at the `minio-f` check. Implementation: `scripts/stage-minio-f.sh`.
 
 ---
 
