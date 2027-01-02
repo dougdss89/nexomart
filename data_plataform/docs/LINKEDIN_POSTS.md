@@ -16,8 +16,9 @@ Status legend: DRAFT = text written, not published. IDEA = only a hook.
 
 | # | Pattern | Status | Code to show |
 |---|---|---|---|
-| 1 | Strategy | DRAFT | `dev_platform/core/common/pipeline.py` |
-| 2 | Factory | DRAFT | `dev_platform/domains/customer/pipeline.py` |
+| 0 | Introduction | DRAFT | `data_plataform/spark/src/common/writer.py`, `transformer.py` |
+| 1 | Strategy | DRAFT | `data_plataform/spark/src/common/reader.py`, `writer.py`, `domains/marketing/silver/marketingcampaign.py` |
+| 2 | Factory | DRAFT | `data_plataform/spark/src/domains/person/silver/seller.py`, `tests/spark_silver/test_seller_silver.py` |
 | 3 | Composite | DRAFT | `data_plataform/spark/src/common/transformer.py`, `domains/person/silver/customer.py` |
 | 4 | Template Method | IDEA | `Pipeline.run`: fixed order read, transform, write |
 | 5 | Decorator | IDEA | `Logging*` wrappers (reader, transformer, writer) |
@@ -25,66 +26,99 @@ Status legend: DRAFT = text written, not published. IDEA = only a hook.
 
 ### What is actually in the code (keep posts accurate)
 
-- **Strategy:** `Pipeline` receives a `BaseReader`, a `list[BaseTransformer]` and a `BaseWriter`.
-- **Factory:** it is a *simple factory* (a function), not the GoF Factory Method. Say so in the post.
+- **Strategy:** in `data_plataform` (NexoMart), every domain function runs `read -> transform -> write` using `BaseReader`, `BaseTransformer` and `TableWriter` (`DeltaMergeHistory` in `marketing` Silver; `DeltaTableWriter(mode="overwrite")` in Gold `customer`). (There is no `Pipeline` class in `data_plataform`; that class lives in `dev_platform`.)
+- **Factory:** in `data_plataform`, `build_seller_silver_transformer() -> BaseTransformer` in `person/silver/seller.py` is a *simple factory* (a function returning the 12-step `CompositeTransformer`), tested in isolation in `tests/spark_silver/test_seller_silver.py`. Not the GoF Factory Method; most other domain files (including `person/silver/customer.py`) still assemble inline. Say both in the post.
 - **Composite:** `CompositeTransformer` is defined in `dev_platform`, but its factories pass a plain list.
   The real use is in `data_plataform` (Silver `customer`, Bronze jobs, Gold `customer`).
   Nested composites are not used yet.
 
+### Post 0: Introduction (DRAFT)
+
+```
+Padrões de projeto quase não aparecem em conversas de engenharia de dados — ao contrário do que acontece na engenharia de software.
+
+Ainda assim, decidi mergulhar no tema nos meus estudos. E entender Design Patterns tem mudado a forma como construo pipelines: código mais limpo, reutilizável e fácil de ajustar.
+
+Junto com o princípio da responsabilidade única, cada transformação cumpre uma — e somente uma — tarefa. Se preciso normalizar uma data, sei que já tenho uma transformação específica para isso, pronta para ser reaproveitada em qualquer pipeline.
+
+Como tenho utilizado isso no meu projeto NexoMart?
+
+Organizei a base do Spark em duas pastas principais: common e transformers.
+
+A pasta common guarda os contratos-base do projeto (BaseReader, TableWriter e BaseTransformer) e também os readers e writers concretos, que são poucos.
+
+Cada reader implementa uma forma de leitura, e cada writer, uma forma de escrita — do append simples ao DeltaMergeWriter (upsert) e ao DeltaMergeHistory, que grava tabelas com SCD-2 no Lakehouse: quando um atributo muda, ele fecha a versão antiga e insere a nova, sem perder o histórico.
+
+Já para as transformações, a common entrega apenas o contrato (BaseTransformer), sem regras de negócio. As mais de 20 transformações concretas ficam separadas na pasta transformers, e todas herdam desse contrato.
+
+Como todas assinam esse contrato, posso encaixar, ordenar ou trocar etapas sem reescrever meu pipeline.
+
+Para o futuro, quero estender essa ideia para os entrypoints e, quem sabe, para as DAGs do Airflow — mas isso fica para outro momento.
+
+No próximo post, vou falar sobre o padrão Strategy e como tenho utilizado esse conceito nos meus projetos.
+
+Você costuma aplicar padrões de projeto nos seus pipelines de dados ou acha que adiciona complexidade demais?
+```
+
 ### Post 1: Strategy (DRAFT)
 
 ```
-Meu pipeline tem um motor só. O que muda é o que eu encaixo nele.
+Meus pipelines seguem sempre a mesma estrutura, sem que eu precise reescrever fluxo a cada tabela nova.
 
-No meu projeto Databricks, toda tabela passa pelo mesmo método:
-ler -> transformar -> gravar.
+Continuando meus estudos sobre Design Patterns, um dos primeiros padrões que apliquei — por se encaixar muito bem no NexoMart — foi o Strategy.
 
-O que varia são três peças que eu injeto no construtor:
-- um Reader (TableReader ou VolumeParquetReader)
-- uma lista de Transformers
-- um Writer (TableWriter em append ou TableMergeWriter com MERGE idempotente)
+De forma resumida, o Strategy padroniza o contrato de chamada entre classes diferentes, tornando-as intercambiáveis. Quem chama sabe o que pedir, sem precisar saber como cada classe executa a regra por dentro.
 
-Landing -> raw e raw -> trusted rodam o MESMO Pipeline.
-Só mudam as três peças.
+Por exemplo: tenho uma classe-base chamada BaseReader e, a partir dela, toda implementação de leitura precisa "assinar" esse contrato para existir.
 
-Isso é o padrão Strategy: cada peça é uma estratégia que
-segue um contrato (BaseReader, BaseTransformer, BaseWriter).
-Para mudar o comportamento, eu troco o objeto. Não edito if/else.
+No NexoMart, estruturei três contratos principais:
+- BaseReader (ParquetLandingReader, DeltaTableReader)
+- TableWriter (DeltaTableWriter, DeltaMergeWriter, DeltaMergeHistory)
+- BaseTransformer (para transformações de dados e regras de negócio)
 
-O custo é real: mais classes e mais arquivos.
-Só compensa quando você tem 3 ou mais variações do mesmo passo.
-Com 2, um if resolve.
+Da ingestão da Landing para a Bronze (dados AS-IS) até a Gold, todo processo segue o mesmo desenho: ler, transformar e escrever. O que muda são as peças que encaixo em cada etapa.
 
-Você já trocou um if/else gigante por classes? Valeu a pena?
+Na Silver de marketingcampaign, por exemplo, utilizei a estratégia de SCD-2 com o DeltaMergeHistory. Já na Gold de customer, onde preciso regravar a tabela em overwrite, utilizo o DeltaTableWriter. Percebe que mudo apenas a classe? Todo o código já está criado, apenas reaproveito.
+
+E, se eu quiser mudar o comportamento, não preciso de if/else dentro de uma função. Troco a classe e o processo segue.
+
+Por outro lado, nem tudo são flores: agora tenho mais arquivos e mais classes para gerenciar. Além disso, qualquer alteração na assinatura de um contrato — ou em uma classe compartilhada — exige cuidado redobrado, pois pode impactar diversos processos.
+
+Se você tem mais de duas variações do mesmo passo, como tenho aqui nos Writers e nos Transformers, vale a pena pensar em adotar esse padrão no seu projeto.
+
+E você, já conhecia o Strategy ou já aplicou algo parecido em algum projeto?
 ```
 
 ### Post 2: Factory (DRAFT)
 
 ```
-Quem monta o pipeline não é o pipeline. É uma função.
+Na Silver de seller, a função que roda o processo não sabe quais transformações existem. Ela só pede o conjunto pronto.
 
-No projeto, cada transição de camada tem uma factory:
-- build_customer_raw_ingestion (landing -> raw)
-- build_customer_trusted (raw -> trusted)
+Continuando a série sobre Design Patterns no NexoMart: no post anterior falei do Strategy, em que troco as peças sem mexer no fluxo. Faltou uma pergunta: quem monta essas peças?
 
-Cada uma monta UM Pipeline: reader, lista de transformers e writer.
-O entrypoint do job fica fino: chama a factory e dá .run().
+Para resolver isso, adaptei a ideia de Factory — separando quem monta os objetos de quem executa o pipeline.
 
-Adicionar um domínio novo = escrever uma factory nova.
-O motor não muda.
+No NexoMart, cada transição de camada tem um peso diferente:
+- Landing → Bronze: leitura incremental e aplicação de metadados/auditoria.
+- Bronze → Silver: limpeza, abertura de JSON, tipagem e regras específicas da tabela.
 
-Detalhe honesto: isso é uma "simple factory" (uma função),
-não o Factory Method do livro do GoF. Eu não preciso de hierarquia
-de classes para isso, e não inventei uma.
+Onde o fluxo é simples, como na Bronze, mantive tudo em um único bloco dentro da própria função de ingestão, sem criar abstração à toa.
 
-Duas coisas que aprendi montando a lista de transformers:
-1. A ORDEM é decisão de projeto. Cast antes de normalizar.
-   Dedup antes de dropar as colunas, porque a coluna de desempate
-   (inserted_date) ainda precisa existir.
-2. Dá para testar a montagem sem ler nenhum dado: o teste confere
-   que a factory entregou o reader, o writer e os transformers certos.
+Já onde a montagem cresceu, separei as responsabilidades. Na Silver de seller, por exemplo, são 12 transformações em sequência: criei a função build_seller_silver_transformer, que instancia cada classe na ordem certa e devolve o conjunto pronto atrás do contrato BaseTransformer.
 
-Como você decide onde termina a factory e começa o job?
+Com isso, minha função de ingestão ficou enxuta: lê, chama a factory, transforma e escreve — sem conhecer os detalhes de cada transformação.
+
+O que ganhei com isso:
+- A ordem das etapas fica em um lugar só. E ela importa: preciso abrir o JSON antes de explodir e achatar o endereço que está dentro dele.
+- Consigo testar todas as 12 transformações com um DataFrame pequeno em memória, sem depender de Delta ou MinIO.
+
+Um detalhe: isso é uma "simple factory", ou seja, uma função que cria e devolve um objeto. Não é o Factory Method clássico do GoF, que usa herança. Para o meu caso, uma função resolve.
+
+E nem tudo está assim ainda. Na Silver de customer, por exemplo, a montagem continua dentro da própria função de ingestão. Funciona, mas não consigo testar as transformações separadas da leitura e da escrita como faço em seller.
+
+No próximo post, falo sobre o Composite, que faz essas 12 etapas se comportarem como uma só.
+
+E você, separa a montagem do pipeline da execução ou deixa tudo na mesma função?
 ```
 
 ### Post 3: Composite (DRAFT)
