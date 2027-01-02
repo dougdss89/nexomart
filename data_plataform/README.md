@@ -479,7 +479,7 @@ docker compose --env-file configs/secrets.env -f minio/docker-compose.yml up -d 
 # 2. Remove the container and the stale bind mount, then recreate it
 docker rm -f minio
 awk '$4=="/minio-f/data" {print $5}' /proc/self/mountinfo | while read m; do
-  wsl.exe -d Ubuntu-x22.04 -u root -- umount -l "$m"
+  wsl.exe -d Ubuntu-22.04 -u root -- umount -l "$m"
 done
 make up-minio
 # 3. Check: should list the real buckets with data
