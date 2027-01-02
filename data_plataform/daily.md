@@ -7,7 +7,7 @@ Sources: `git log`, `docs/INCIDENTS.md`, and
 the working notes kept across sessions. Dates before 2026-01 come from commit
 dates and messages only, so they carry less detail.
 
-Last updated: 2026-12-31. Branch: `devbranch`.
+Last updated: 2027-01-01. Branch: `devbranch`.
 
 Legend: **Done** = shipped or verified live. **Mistake** = something that went
 wrong. **Lesson** = what to do differently. **Open** = not finished.
@@ -1113,6 +1113,58 @@ by the user from code shown in the chat.
   - the bronze name fixes on the purchasing, warehouse and sales branches are still local commits. The
     product one (`d18eb56`) is pushed with this branch.
 
+### 2026-12-31 to 2027-01-01: warehouse medallion pipeline (branch `feat/warehouse-schema`)
+
+- **Status:** code complete and pushed (`b5d059d`), no PR into devbranch yet. The pipeline has not run on
+  the real stack yet.
+- **Bronze and Silver** for `warehouselocation`, `transactiontype`, `transactionhistory` and
+  `productinventory`. `transactionhistory` uses `DeltaMergeWriter`; the other three silvers use
+  `DeltaMergeHistory` (SCD type 2).
+- **JSON schemas:** the 4 JSONB columns (`attributes`, `traceability_info`, `capabilities`,
+  `geo_location`) have a fixed DDL in `domains/warehouse/schema/schemas.py`. Checked with 20,000 real rows
+  per table: no value lost and no unknown key.
+- **DAGs:** `nexomart_warehouse_productinventory_dag` (also runs `transactiontype`),
+  `nexomart_warehouse_transactionhistory_dag` and `nexomart_warehouse_warehouselocation_dag`, all with
+  `schedule=None`, bronze then silver.
+- **Makefile, same branch:** `make start-postgres` starts Postgres without the minio-f disk, and
+  `up-postgres` no longer needs that disk. `start` and `start-dev` bring Postgres up first.
+- **Mistake (2026-12-31, 11:40):** a `jsonb_each` scan over all of `warehouse.transactionhistory` (37M
+  rows), run to list the JSON keys, used up the 6 GB of the Postgres container and the kernel killed it.
+  Postgres recovered by itself in under 1 second; the query was read-only and the log shows no data loss.
+  A `TABLESAMPLE` query gave the answer in 5 seconds.
+- **Bugs found in review on 2027-01-01, all fixed.** These stopped a job:
+  - an unused `asyncpg` import (not in the Spark image) in the `transactionhistory` silver;
+  - wrong table or column names in three silvers, for example `"transactiontype,"` with the comma inside
+    the quotes;
+  - a `gold` task for a layer the entrypoint does not accept, and `spark.cores.max=2` with 5-core
+    executors, which would wait forever;
+  - the 4 entrypoints still importing from `raw/` after the folder became `bronze/`.
+- **These raised no error:**
+  - `quantity` was not in `track_columns`, so the `productinventory` silver kept the old quantity;
+  - `UnknownJsonKeysTransformer` received the parsed column. It only reads text, so it needs the
+    `<column>_raw` copy;
+  - the `schema_overrides` of `transactiontype` and `warehouselocation` were swapped. The reader ignores
+    column names that the table does not have.
+- **Checked on `b5d059d`, in throwaway containers:** the 3 DAGs import and their 8 tasks point at existing
+  files; the 4 tables run bronze and silver through their entrypoints on simulated Parquet files with old
+  and current types; the 4 silvers handle a second load with changed values.
+- **Not verified:** the bronzes against the real landing, the writes to MinIO and the DAG runs (Airflow,
+  Spark and MinIO were stopped).
+
+### 2027-01-01: where each schema stands
+
+| Schema | Bronze | Silver | Entrypoints | DAGs | Where |
+|---|---|---|---|---|---|
+| `person`, `humanresources`, `marketing` | done | done | done | done | devbranch and main (`marketing` has no Gold) |
+| `product` | 4/4 | 4/4 | 4/4 | 3 | `feat/raw-product`, no PR yet |
+| `warehouse` | 4/4 | 4/4 | 4/4 | 3 | `feat/warehouse-schema`, no PR yet |
+| `sales` | 6/6 | 0/6 | 6, broken | 0 | `feat/sales_schema` |
+| `purchasing` | 4/4 | 0/4 | 0/4 | 0 | `feat/purchase-schema` |
+
+- **Open, `sales`:** the 6 entrypoints import `sales.silver.country_region`, which does not exist, so not
+  even the bronze runs. Their file names also lack the `sales_` prefix that `layer_task` expects.
+- **Open, `purchasing`:** the bronze scripts are in `domains/purchase/raw`; the other schemas use `bronze`.
+
 ---
 
 ## 4. Mistakes that repeated
@@ -1137,7 +1189,8 @@ by the user from code shown in the chat.
 | Table names written from memory, not from the landing folders | 2026-12-24 | List the landing folders in MinIO before writing a bronze script; read and write the same `(schema, table)` |
 | Saying what the code uses without searching it | 2026-12-25 | `grep` for the class before claiming where it is used |
 | A check that cannot fail | 2026-12-24 | `count()` prunes columns; to reproduce a Parquet type error or test a DDL, read the column and run the flatten |
-| A transformer that skips a column in silence | 2026-12-24, 2026-12-31 | `ColumnValidator` ignores missing columns and unexpected types: check the type and a sample value of the output, not only that the job finished |
+| A transformer or reader that skips a column in silence | 2026-12-24, 2026-12-31, 2027-01-01 | `ColumnValidator` ignores missing columns and unexpected types, and `schema_overrides` ignores unknown names: check the type and a sample value of the output, not only that the job finished |
+| Full scan of a large table to answer a question about its shape | 2026-12-31 | Read `pg_class.reltuples` first; above about 5M rows use `TABLESAMPLE`, with `statement_timeout` and no parallel workers |
 
 ---
 
